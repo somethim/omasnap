@@ -174,6 +174,8 @@ int main(int argc, char **argv) {
   // The environment carries --notify to the pins and editors this starts.
   if (parser.isSet(QStringLiteral("notify")))
     qputenv("OMASNAP_NOTIFY", "1");
+  if (parser.isSet(QStringLiteral("text")))
+    qputenv("OMASNAP_TEXT", "1");
   // After parsing: --help and --version exit() inside process(), which skips
   // ~QApplication's wait for the theme loader thread and crashes its teardown.
   initializeChromeTheme();

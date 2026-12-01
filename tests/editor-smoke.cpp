@@ -2892,6 +2892,38 @@ bool runPostCaptureChecks(QString &error, bool autosave) {
     }
   }
 
+  // T while selecting switches to text capture: the area is read (OCR) instead
+  // of being copied as an image or previewed; T again switches back.
+  {
+    const QImage clipboardBefore(clipboard);
+    CaptureEditor editor(capture, Mode::Region, QuickOutputMode::CopyAndPreview);
+    editor.setSuppressSnapshots(true);
+    bool launched = false;
+    editor.setProcessLauncherForTest([&](const QString &, const QStringList &) {
+      launched = true;
+      return false;
+    });
+    editor.resize(800, 600);
+    editor.show();
+    QTest::keyClick(&editor, Qt::Key_T);
+    QTest::keyClick(&editor, Qt::Key_T);
+    if (editor.textCaptureForTest()) {
+      error = QStringLiteral("T twice did not switch text capture back off");
+      return false;
+    }
+    QTest::keyClick(&editor, Qt::Key_T);
+    QTest::mousePress(&editor, Qt::LeftButton, Qt::NoModifier, {100, 100});
+    QTest::mouseMove(&editor, {400, 300});
+    QTest::mouseRelease(&editor, Qt::LeftButton, Qt::NoModifier, {400, 300});
+    QApplication::processEvents();
+    editor.waitForExport();
+    if (!editor.textCaptureForTest() || editor.exportingForTest() || launched ||
+        QImage(clipboard) != clipboardBefore) {
+      error = QStringLiteral("Text capture exported or previewed the image instead of reading it");
+      return false;
+    }
+  }
+
   // The two aliases share one toggle and restore the requested destination,
   // including explicit copy/save modes that do not create a preview.
   for (const QuickOutputMode output : {QuickOutputMode::Copy, QuickOutputMode::Save,

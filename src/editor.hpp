@@ -459,6 +459,7 @@ public:
   [[nodiscard]] bool exportingForTest() const { return phase_ == Phase::Export; }
   /// Whether the annotation editor is visible. Test accessor.
   [[nodiscard]] bool editingForTest() const { return phase_ == Phase::Edit; }
+  [[nodiscard]] bool textCaptureForTest() const { return textCaptureMode_; }
   [[nodiscard]] bool textSizeMenuOpenForTest() const { return textSizeMenuOpen_; }
 
 private:
@@ -956,6 +957,9 @@ private:
   // E/A can temporarily replace automatic output with annotation, then
   // restore the original destination (including explicit --copy/--save).
   QuickOutputMode captureOutputBeforeEdit_ = QuickOutputMode::CopyAndPreview;
+  // Text capture: the selected area is read (OCR) and its text copied instead
+  // of a screenshot; --text starts this way, T toggles it while selecting.
+  bool textCaptureMode_ = qEnvironmentVariableIntValue("OMASNAP_TEXT") == 1;
   QString status_ = QStringLiteral("Drag to select an area");
   InlineTextEdit *textEditor_ = nullptr;
   QPointF textPoint_;

@@ -96,6 +96,11 @@ void configureCaptureCommandLine(QCommandLineParser &parser, bool beforeQt) {
                      "Edit buttons instead of a preview. Needs an "
                      "omarchy-notification-send that takes --action."));
   parser.addOption(notifyOption);
+  QCommandLineOption textOption(
+      QStringLiteral("text"),
+      QStringLiteral("Copy the text in the selected area (OCR) instead of "
+                     "taking a screenshot. T or Shift+T toggles this while selecting."));
+  parser.addOption(textOption);
   QCommandLineOption recentOption(QStringLiteral("recent"), QString(),
                                   QStringLiteral("id"));
   recentOption.setFlags(QCommandLineOption::HiddenFromHelp);

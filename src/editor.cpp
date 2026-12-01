@@ -911,15 +911,23 @@ CaptureEditor::CaptureEditor(CaptureData capture, CaptureMode mode,
   connect(&ocrWatcher_, &QFutureWatcher<OcrResult>::finished, this, [this] {
     const OcrResult result = ocrWatcher_.result();
     busy_ = false;
+    // Text capture: show the result briefly, then close.
+    if (textCaptureMode_)
+      QTimer::singleShot(result.error.isEmpty() && !result.text.trimmed().isEmpty() ? 1600 : 2200,
+                         this, [this] { close(); });
     if (!result.error.isEmpty()) {
       dismissOcrOverlay();
       setStatus(result.error);
+      if (textCaptureMode_)
+        sendCaptureNotification(result.error);
       return;
     }
     const QString shown = result.text.trimmed();
     if (shown.isEmpty()) {
       dismissOcrOverlay();
       setStatus(QStringLiteral("No text found in that area"));
+      if (textCaptureMode_)
+        sendCaptureNotification(QStringLiteral("No text found in that area"));
       return;
     }
     setStatus(QStringLiteral("OCR copied to clipboard"));
@@ -3581,6 +3589,12 @@ void CaptureEditor::enterEdit(QString status) {
 }
 
 void CaptureEditor::enterSelectedCapture(QString editStatus) {
+  if (textCaptureMode_) {
+    // Read the area and copy its text; the editor closes once that is done.
+    enterEdit(std::move(editStatus));
+    QTimer::singleShot(0, this, [this] { runOcr(); });
+    return;
+  }
   if (quickOutputMode_ != QuickOutputMode::None) {
     if (configuredCustomDefaultPending_) {
       pendingSelectedCapture_ = std::move(editStatus);
@@ -4559,6 +4573,18 @@ void CaptureEditor::keyPressEvent(QKeyEvent *event) {
         setStatus(quickOutputMode_ == QuickOutputMode::None
                       ? QStringLiteral("Annotate after capture enabled")
                       : QStringLiteral("Annotate after capture disabled"));
+        update();
+      }
+      event->accept();
+      return;
+    }
+    if (event->key() == Qt::Key_T &&
+        (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::ShiftModifier)) {
+      if (!event->isAutoRepeat()) {
+        textCaptureMode_ = !textCaptureMode_;
+        setStatus(textCaptureMode_
+                      ? QStringLiteral("Text: select an area to copy its text")
+                      : QStringLiteral("Screenshot: select an area"));
         update();
       }
       event->accept();
