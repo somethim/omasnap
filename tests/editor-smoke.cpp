@@ -2905,7 +2905,19 @@ bool runPostCaptureChecks(QString &error, bool autosave) {
     });
     editor.resize(800, 600);
     editor.show();
+    QTest::keyClick(&editor, Qt::Key_T, Qt::ShiftModifier);
+    if (editor.textCaptureForTest()) {
+      error = QStringLiteral("Shift+T switched text capture on (only T should)");
+      return false;
+    }
     QTest::keyClick(&editor, Qt::Key_T);
+    const auto guide = editor.captureGuideForTest();
+    if (std::none_of(guide.begin(), guide.end(), [](const auto &e) {
+          return e.first == QStringLiteral("T") && e.second.endsWith(QStringLiteral(": on"));
+        })) {
+      error = QStringLiteral("The capture guide does not list T for text capture");
+      return false;
+    }
     QTest::keyClick(&editor, Qt::Key_T);
     if (editor.textCaptureForTest()) {
       error = QStringLiteral("T twice did not switch text capture back off");

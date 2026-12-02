@@ -460,6 +460,7 @@ public:
   /// Whether the annotation editor is visible. Test accessor.
   [[nodiscard]] bool editingForTest() const { return phase_ == Phase::Edit; }
   [[nodiscard]] bool textCaptureForTest() const { return textCaptureMode_; }
+  [[nodiscard]] QVector<QPair<QString, QString>> captureGuideForTest() const { return captureHotkeyEntries(); }
   [[nodiscard]] bool textSizeMenuOpenForTest() const { return textSizeMenuOpen_; }
 
 private:

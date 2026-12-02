@@ -4578,8 +4578,7 @@ void CaptureEditor::keyPressEvent(QKeyEvent *event) {
       event->accept();
       return;
     }
-    if (event->key() == Qt::Key_T &&
-        (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::ShiftModifier)) {
+    if (event->key() == Qt::Key_T && event->modifiers() == Qt::NoModifier) {
       if (!event->isAutoRepeat()) {
         textCaptureMode_ = !textCaptureMode_;
         setStatus(textCaptureMode_
@@ -7325,6 +7324,11 @@ QVector<QPair<QString, QString>> CaptureEditor::captureHotkeyEntries() const {
                   quickOutputMode_ == QuickOutputMode::None
                       ? QStringLiteral("Annotate after capture: on")
                       : QStringLiteral("Annotate after capture: off")});
+  if (!scrollMode_)
+    hotkeys.insert(hotkeys.size() - 1,
+                   {QStringLiteral("T"),
+                    textCaptureMode_ ? QStringLiteral("Copy text (OCR): on")
+                                     : QStringLiteral("Copy text (OCR): off")});
   if (!recents_.isEmpty())
     hotkeys.insert(hotkeys.size() - 1,
                    {QStringLiteral("Space"),

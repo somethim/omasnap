@@ -426,6 +426,7 @@ controls to return focus from the live page.
 | Drag | Select a region, with its native pixel size shown at the pointer |
 | `Tab` / `Shift+Tab` | Cycle the region's shape: free (default), square, 3:4, 16:9; works mid-drag |
 | `S` | Toggle scrolling-region mode |
+| `T` | Toggle text capture: the selected area's text is read (OCR) and copied instead of a screenshot; `--text` starts this way |
 | `E` / `A` | Toggle annotation after capture; the capture guide shows on/off, and the choice also applies to scrolling captures |
 | `R` | Restore the last drawn region, including from a previous Omasnap launch in this login session (same monitor and overlay size) |
 | `SUPER + Arrow` | Move among windows in window mode |

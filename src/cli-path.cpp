@@ -99,7 +99,7 @@ void configureCaptureCommandLine(QCommandLineParser &parser, bool beforeQt) {
   QCommandLineOption textOption(
       QStringLiteral("text"),
       QStringLiteral("Copy the text in the selected area (OCR) instead of "
-                     "taking a screenshot. T or Shift+T toggles this while selecting."));
+                     "taking a screenshot. T toggles this while selecting."));
   parser.addOption(textOption);
   QCommandLineOption recentOption(QStringLiteral("recent"), QString(),
                                   QStringLiteral("id"));
