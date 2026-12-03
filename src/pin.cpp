@@ -880,11 +880,12 @@ protected:
     }
     painter.restore();
     painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen((hovered_ ? chromeTheme().activeBorder
-                                  : chromeTheme().inactiveBorder).brush(rect()), 1.5));
+    // Pinned: a thick accent border all the time (no corner glyph needed).
+    const bool kept = expiry_.kept();
+    painter.setPen(QPen((hovered_ || kept ? chromeTheme().activeBorder
+                                          : chromeTheme().inactiveBorder).brush(rect()),
+                        pinCardBorderWidth(kept)));
     painter.drawPath(card);
-    if (expiry_.kept() && !hovered_)
-      drawControlButton(painter, pinButtonRect(), QStringLiteral("pin"));
     painter.restore();
     if (!toast_.isEmpty())
       paintToast(painter);

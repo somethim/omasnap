@@ -17,6 +17,11 @@
 #include <QSet>
 
 bool runPinLayoutSmoke(QString &error) {
+  // A pinned card wears a clearly thicker border than one that will expire.
+  if (pinCardBorderWidth(true) < 2 * pinCardBorderWidth(false)) {
+    error = QStringLiteral("A pinned card's border is not clearly thicker");
+    return false;
+  }
   // Keep the entire area any card can show. Long scrolls must not turn into
   // a one-pixel-wide thumbnail, and ultrawides keep their centered crop.
   QImage tallImage(80, 2000, QImage::Format_RGB32);
