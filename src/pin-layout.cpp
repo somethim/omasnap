@@ -14,7 +14,8 @@
 #include <cmath>
 
 QSize pinFrameSize(const QSize &screenSize) {
-  constexpr int width = 200;
+  // 320 wide, as the shell's screen-recording card (one look for both)
+  constexpr int width = 320;
   const double aspect =
       screenSize.width() > 0 && screenSize.height() > 0
           ? static_cast<double>(screenSize.height()) / screenSize.width()
@@ -328,14 +329,16 @@ QRectF pinControlRect(const QSize &frame, int index) {
   // Very wide displays produce previews only 50 pixels tall. Keep two
   // separate rows there so the centered actions never cover a corner control.
   const bool compact = frame.height() < 76;
-  const qreal size = compact ? 19 : 23;
+  // The shell's recording card's controls: separate 26 px buttons 4 apart,
+  // 7 from the edges; Edit and Copy side by side along the bottom.
+  const qreal size = compact ? 19 : 26;
   const qreal inset = compact ? 4 : 7;
-  const qreal gap = compact ? 3 : 6;
-  constexpr qreal dragWidth = 18;
+  const qreal gap = compact ? 3 : 4;
+  const qreal dragWidth = size;
   constexpr qreal actionWidth = 52;
-  constexpr qreal actionGap = 6;
+  constexpr qreal actionGap = 8;
   const qreal actionHeight = compact ? 20 : 26;
-  const qreal actionY = std::max((frame.height() - actionHeight) / 2,
+  const qreal actionY = std::max(frame.height() - 12 - actionHeight,
                                  inset + size + gap);
   const qreal right = frame.width() - inset - size;
   switch (index) {

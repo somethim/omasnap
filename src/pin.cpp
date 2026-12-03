@@ -908,14 +908,15 @@ protected:
                          const QString &label = {}) const {
     painter.setPen(Qt::NoPen);
     const bool hovered = hovered_ && rect == controlRect(hoveredControl_);
-    painter.setBrush(hovered ? chromeTheme().buttonHover : chromeTheme().button);
+    // Dark see-through buttons with white glyphs, as the shell's recording
+    // card's, readable over any picture.
+    painter.setBrush(QColor(0, 0, 0, hovered ? 199 : 148));
     painter.drawRoundedRect(rect, 6, 6);
     // Kept state is independent of hover. Gradient borders use their leading
     // color for the small pin glyph.
     const QColor foreground = action == QStringLiteral("pin") && expiry_.kept()
                                   ? chromeTheme().activeBorder.colors.constFirst()
-                              : hovered ? chromeTheme().buttonHoverText
-                                        : chromeTheme().buttonText;
+                                  : QColor(Qt::white);
     if (label.isEmpty()) {
       // A kept capture's pin is drawn filled and leaning (see icons.cpp).
       const QString glyph = action == QStringLiteral("pin") && expiry_.kept()
@@ -932,7 +933,7 @@ protected:
   void paintToast(QPainter &painter) const {
     const QFontMetrics metrics(painter.font());
     const QRectF pill((width() - metrics.horizontalAdvance(toast_) - 28) / 2.0,
-                      height() - 42, metrics.horizontalAdvance(toast_) + 28,
+                      (height() - 26) / 2.0, metrics.horizontalAdvance(toast_) + 28,
                       26);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setPen(Qt::NoPen);
