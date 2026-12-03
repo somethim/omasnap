@@ -890,7 +890,7 @@ protected:
     if (playing() && player_->duration() > 0)
       painter.fillRect(QRectF(0, height() - 3, width() * static_cast<qreal>(player_->position()) /
                                                    player_->duration(), 3),
-                       chromeTheme().activeBorder.brush(rect()));
+                       chromeTheme().warning);   // the theme's orange: the accent line was lost against the accent outline
     else if (video_ && !hovered_ && !playing())
       paintPlayBadge(painter);
     painter.restore();
