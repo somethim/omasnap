@@ -887,11 +887,7 @@ protected:
                           width() / scale, height() / scale);
       painter.drawImage(QRectF(rect()), picture, source);
     }
-    if (playing() && player_->duration() > 0)
-      painter.fillRect(QRectF(0, height() - 3, width() * static_cast<qreal>(player_->position()) /
-                                                   player_->duration(), 3),
-                       chromeTheme().warning);   // the theme's orange: the accent line was lost against the accent outline
-    else if (video_ && !hovered_ && !playing())
+    if (video_ && !hovered_ && !playing())
       paintPlayBadge(painter);
     painter.restore();
     painter.setBrush(Qt::NoBrush);
@@ -901,6 +897,23 @@ protected:
                                           : chromeTheme().inactiveBorder).brush(rect()),
                         pinCardBorderWidth(kept)));
     painter.drawPath(card);
+    // Playing: the bottom edge becomes the progress bar, over the outline there (a line beside the outline was lost
+    // against it): the accent, faint for what is left, solid for what has played.
+    if (playing() && player_->duration() > 0) {
+      const QColor accent = chromeTheme().activeBorder.colors.constFirst();
+      QColor rest = accent;
+      rest.setAlphaF(0.3);
+      const qreal h = 5;
+      const QRectF bar(0, height() - h, width(), h);
+      painter.save();
+      painter.setClipPath(card);
+      painter.fillRect(bar, chromeTheme().surface);
+      painter.fillRect(bar, rest);
+      painter.fillRect(QRectF(bar.left(), bar.top(),
+                              bar.width() * static_cast<qreal>(player_->position()) / player_->duration(), h),
+                       accent);
+      painter.restore();
+    }
     painter.restore();
     if (!toast_.isEmpty())
       paintToast(painter);
