@@ -17,9 +17,9 @@
 #include <QSet>
 
 bool runPinLayoutSmoke(QString &error) {
-  // A pinned card's outline stays a thin line (the accent color marks it).
-  if (pinCardBorderWidth(true) > 1.0 || pinCardBorderWidth(false) > 1.0) {
-    error = QStringLiteral("A card's outline is thicker than a line");
+  // A pinned card's outline is a slightly heavier line than an expiring one's.
+  if (pinCardBorderWidth(true) != 2.0 || pinCardBorderWidth(false) != 1.0) {
+    error = QStringLiteral("A card's outline is not 1 px, or 2 px pinned");
     return false;
   }
   // Keep the entire area any card can show. Long scrolls must not turn into

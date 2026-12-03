@@ -50,8 +50,8 @@ pinStackLayout(const QVector<QPair<QString, QRect>> &ordered,
 /// Rotate the painted card inside its existing window, fitting every corner.
 [[nodiscard]] QTransform pinCardTransform(const QSize &frame, qreal degrees);
 
-/// The card's outline width: a thin line, pinned or not (a kept card shows
-/// it in the accent color instead).
+/// The card's outline width: a line, a little heavier for a kept (pinned)
+/// card, which also shows it in the accent color.
 [[nodiscard]] qreal pinCardBorderWidth(bool kept);
 
 /// Includes the gaps between exposed cards so crossing a gap keeps them open.
