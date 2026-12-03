@@ -916,7 +916,11 @@ protected:
                               : hovered ? chromeTheme().buttonHoverText
                                         : chromeTheme().buttonText;
     if (label.isEmpty()) {
-      drawToolbarIcon(painter, rect, action, {}, foreground);
+      // A kept capture's pin is drawn filled and leaning (see icons.cpp).
+      const QString glyph = action == QStringLiteral("pin") && expiry_.kept()
+                                ? QStringLiteral("pin-kept")
+                                : action;
+      drawToolbarIcon(painter, rect, glyph, {}, foreground);
     } else {
       painter.setFont(chromeFont(11, true));
       painter.setPen(foreground);

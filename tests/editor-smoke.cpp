@@ -11925,6 +11925,25 @@ bool runArrowStyleSmoke(QApplication &application, QString &error) {
       return false;
     }
   }
+  // A kept capture's pin is filled and leaning, so pinned reads at a glance:
+  // it covers clearly more of its button than the outline pin.
+  const auto inkOf = [](const QString &action) {
+    QImage icon(36, 36, QImage::Format_ARGB32_Premultiplied);
+    icon.fill(Qt::transparent);
+    QPainter painter(&icon);
+    painter.setRenderHint(QPainter::Antialiasing);
+    drawToolbarIcon(painter, QRectF(0, 0, 36, 36), action, {}, Qt::white);
+    painter.end();
+    int ink = 0;
+    for (int y = 0; y < icon.height(); ++y)
+      for (int x = 0; x < icon.width(); ++x)
+        ink += icon.pixelColor(x, y).alpha() > 32;
+    return ink;
+  };
+  if (inkOf(QStringLiteral("pin-kept")) < inkOf(QStringLiteral("pin")) * 13 / 10) {
+    error = QStringLiteral("A kept pin was not drawn filled");
+    return false;
+  }
   const auto visibleIconBounds = [](const QImage &image) {
     QRect bounds;
     for (int y = 0; y < image.height(); ++y) {

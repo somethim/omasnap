@@ -297,9 +297,18 @@ void drawToolbarIcon(QPainter &painter, const QRectF &bounds,
     tray.lineTo(19, 20);
     tray.lineTo(19, 18);
     painter.drawPath(tray);
-  } else if (action == QStringLiteral("pin")) {
+  } else if (action == QStringLiteral("pin") || action == QStringLiteral("pin-kept")) {
     // Lucide's pin, adapted to QPainterPath (ISC; assets/Lucide-ISC.txt).
     // https://github.com/lucide-icons/lucide/blob/main/icons/pin.svg
+    // Kept ("pin-kept"): filled and leaning, so a pinned capture reads as
+    // pinned at a glance rather than only by its color.
+    const bool kept = action == QStringLiteral("pin-kept");
+    if (kept) {
+      painter.translate(12, 12);
+      painter.rotate(35);
+      painter.translate(-12, -12);
+      painter.setBrush(color);
+    }
     painter.drawLine(QPointF(12, 17), QPointF(12, 22));
     QPainterPath pin;
     pin.moveTo(9, 10.76);
