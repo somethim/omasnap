@@ -126,7 +126,7 @@ pinStackLayout(const QVector<QPair<QString, QRect>> &ordered,
   return layout;
 }
 
-qreal pinCardBorderWidth(bool kept) { return kept ? 4.0 : 1.5; }
+qreal pinCardBorderWidth(bool) { return 1.0; }
 
 QTransform pinCardTransform(const QSize &frame, qreal degrees) {
   if (frame.isEmpty() || qFuzzyIsNull(degrees))

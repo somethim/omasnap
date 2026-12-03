@@ -880,7 +880,7 @@ protected:
     }
     painter.restore();
     painter.setBrush(Qt::NoBrush);
-    // Pinned: a thick accent border all the time (no corner glyph needed).
+    // Pinned: a thin accent line all the time (no corner glyph needed).
     const bool kept = expiry_.kept();
     painter.setPen(QPen((hovered_ || kept ? chromeTheme().activeBorder
                                           : chromeTheme().inactiveBorder).brush(rect()),
