@@ -305,7 +305,7 @@ void drawToolbarIcon(QPainter &painter, const QRectF &bounds,
     const bool kept = action == QStringLiteral("pin-kept");
     if (kept) {
       painter.translate(12, 12);
-      painter.rotate(35);
+      painter.rotate(-35);   // the point to the right
       painter.translate(-12, -12);
       painter.setBrush(color);
     }
