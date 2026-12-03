@@ -17,6 +17,7 @@
 #include "startup-timing.hpp"
 
 #include <QApplication>
+#include <QAudioOutput>
 #include <QBuffer>
 #include <QDir>
 #include <QDrag>
@@ -32,6 +33,7 @@
 #include <QImageReader>
 #include <QKeyEvent>
 #include <QMimeData>
+#include <QMediaPlayer>
 #include <QMouseEvent>
 #include <QPainterPath>
 #include <QPainter>
@@ -51,6 +53,8 @@
 #include <QtNumeric>
 
 #include <QUrl>
+#include <QVideoFrame>
+#include <QVideoSink>
 #include <QWheelEvent>
 #include <QWidget>
 #include <QWindow>
@@ -693,10 +697,12 @@ public:
       }
       payload->deleteLater();
     });
-    payload->setFuture(QtConcurrent::run([image = image_, path = path_] {
+    // A recording is dragged out as its file alone: it is no PNG, and far too
+    // large to hold in memory as a second payload.
+    payload->setFuture(QtConcurrent::run([image = image_, path = path_, video = video_] {
       QFile file(path);
       QByteArray png;
-      if (file.open(QIODevice::ReadOnly))
+      if (!video && file.open(QIODevice::ReadOnly))
         png = file.readAll();
       return DragPayload{png, image.scaled(256, 256, Qt::KeepAspectRatio,
                                            Qt::SmoothTransformation)};
@@ -870,14 +876,23 @@ protected:
     painter.save();
     painter.setClipPath(card);
     painter.fillRect(rect(), chromeTheme().surface);
-    if (!image_.isNull()) {
+    // A recording that has been played shows where it stands; the poster
+    // returns once it plays to the end.
+    const QImage &picture = frame_.isNull() ? image_ : frame_;
+    if (!picture.isNull()) {
       const qreal scale =
-          std::max(static_cast<qreal>(width()) / image_.width(),
-                   static_cast<qreal>(height()) / image_.height());
-      const QRectF source((image_.width() - width() / scale) / 2.0, 0.0,
+          std::max(static_cast<qreal>(width()) / picture.width(),
+                   static_cast<qreal>(height()) / picture.height());
+      const QRectF source((picture.width() - width() / scale) / 2.0, 0.0,
                           width() / scale, height() / scale);
-      painter.drawImage(QRectF(rect()), image_, source);
+      painter.drawImage(QRectF(rect()), picture, source);
     }
+    if (playing() && player_->duration() > 0)
+      painter.fillRect(QRectF(0, height() - 3, width() * static_cast<qreal>(player_->position()) /
+                                                   player_->duration(), 3),
+                       chromeTheme().activeBorder.brush(rect()));
+    else if (video_ && !hovered_ && !playing())
+      paintPlayBadge(painter);
     painter.restore();
     painter.setBrush(Qt::NoBrush);
     // Pinned: a thin accent line all the time (no corner glyph needed).
@@ -930,6 +945,21 @@ protected:
     }
   }
 
+  // Tells a resting recording from a screenshot at a glance.
+  void paintPlayBadge(QPainter &painter) const {
+    const QPointF center = QRectF(rect()).center();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 0, 0, 148));
+    painter.drawEllipse(center, 22, 22);
+    QPainterPath triangle;
+    triangle.moveTo(center + QPointF(-6, -9));
+    triangle.lineTo(center + QPointF(10, 0));
+    triangle.lineTo(center + QPointF(-6, 9));
+    triangle.closeSubpath();
+    painter.setBrush(Qt::white);
+    painter.drawPath(triangle);
+  }
+
   void paintToast(QPainter &painter) const {
     const QFontMetrics metrics(painter.font());
     const QRectF pill((width() - metrics.horizontalAdvance(toast_) - 28) / 2.0,
@@ -978,11 +1008,66 @@ protected:
         reopenInEditor();
         return;
       }
-      if (QWindow *handle = windowHandle())
-        handle->startSystemMove();
-      beginDragWatch();
+      // A recording's picture plays on a click, so the move waits until the
+      // pointer actually travels (see mouseMoveEvent); a picture moves at once.
+      if (video_) {
+        pressPosition_ = position;
+        pressPending_ = true;
+        event->accept();
+        return;
+      }
+      startMove();
       event->accept();
     }
+  }
+
+  void startMove() {
+    if (QWindow *handle = windowHandle())
+      handle->startSystemMove();
+    beginDragWatch();
+  }
+
+  void mouseReleaseEvent(QMouseEvent *event) override {
+    if (event->button() == Qt::LeftButton && std::exchange(pressPending_, false))
+      togglePlayback();
+    QWidget::mouseReleaseEvent(event);
+  }
+
+  void togglePlayback() {
+    if (!player_) {
+      player_ = new QMediaPlayer(this);
+      player_->setAudioOutput(new QAudioOutput(player_));
+      auto *sink = new QVideoSink(player_);
+      player_->setVideoSink(sink);
+      connect(sink, &QVideoSink::videoFrameChanged, this, [this](const QVideoFrame &frame) {
+        if (playing()) {
+          frame_ = frame.toImage();
+          update();
+        }
+      });
+      connect(player_, &QMediaPlayer::playbackStateChanged, this, [this] {
+        updateExpiryPause();
+        update();
+      });
+      connect(player_, &QMediaPlayer::mediaStatusChanged, this,
+              [this](QMediaPlayer::MediaStatus status) {
+        if (status == QMediaPlayer::EndOfMedia) {
+          frame_ = {};
+          update();
+        }
+      });
+      connect(player_, &QMediaPlayer::errorOccurred, this,
+              [this] { showToast(QStringLiteral("Could not play recording")); });
+      player_->setSource(QUrl::fromLocalFile(path_));
+    }
+    if (playing())
+      player_->pause();
+    else
+      player_->play();
+  }
+
+  [[nodiscard]] bool playing() const {
+    return player_ && player_->playbackState() == QMediaPlayer::PlayingState;
   }
 
   // startSystemMove hands the drag to the compositor and this side never
@@ -1304,8 +1389,12 @@ protected:
   }
 
   void copyImage() {
-    runAction([path = path_, image = image_] {
+    runAction([path = path_, image = image_, video = video_] {
       QString error;
+      if (video) {
+        static_cast<void>(copyFileToClipboard(path, error));
+        return ActionResult{error, {}, {}};
+      }
       // Internal thumbnails are display-only. Public --pin files may use
       // another format, in which case image still holds their full pixels.
       // A missing internal PNG must fail rather than copy its thumbnail.
@@ -1339,6 +1428,15 @@ protected:
   }
 
   void reopenInEditor() {
+    // Recordings are cut, not annotated.
+    if (video_) {
+      runAction([path = path_]() -> ActionResult {
+        if (!QProcess::startDetached(QStringLiteral("omacut"), {path}))
+          return {QStringLiteral("Could not start omacut"), {}, {}};
+        return {};
+      }, {});
+      return;
+    }
     const QString monitor = screen() ? screen()->name() : QString();
     runAction([program = QCoreApplication::applicationFilePath(), path = path_,
                document = pinDocument_, monitor]() mutable -> ActionResult {
@@ -1386,6 +1484,12 @@ protected:
   }
 
   void mouseMoveEvent(QMouseEvent *event) override {
+    if (pressPending_ && (event->buttons() & Qt::LeftButton) &&
+        (event->position() - pressPosition_).manhattanLength() >=
+            QApplication::startDragDistance()) {
+      pressPending_ = false;
+      startMove();
+    }
     pointerWokeDuringWatch();
     watchCompositorDrag(event->modifiers());
     const int control = controlRectAt(event->position());
@@ -1532,6 +1636,9 @@ protected:
     dragWatchTimer_.stop();
     stackWatchTimer_.stop();
     closeButtonWatch();
+    // Silence a playing recording with the card, and while every member its
+    // signals reach is still alive.
+    delete std::exchange(player_, nullptr);
     // The compositor may still list this window while it closes, so it is
     // excluded by name rather than trusted to be gone.
     static_cast<void>(QtConcurrent::run(&pinPool(),
@@ -1586,7 +1693,7 @@ private:
   void updateExpiryPause() {
     expiry_.setPaused(closing_ || hovered_ || stackInteracting_ || actionPending_ ||
                       fileDragActive_ || dragWatchTimer_.isActive() ||
-                      finishRequested_ || snapPending_);
+                      finishRequested_ || snapPending_ || playing());
   }
 
   void toggleKept() {
@@ -1702,6 +1809,14 @@ private:
   QImage dragPreview_;
   bool actionPending_ = false;
   QString path_;
+  // Declared after path_, which it is read from.
+  const bool video_ = pinIsVideo(path_);
+  // Created on the first click, so a card that is never played does not
+  // start the multimedia backend.
+  QMediaPlayer *player_ = nullptr;
+  QImage frame_;
+  QPointF pressPosition_;
+  bool pressPending_ = false;
   QString sharedPath_;
   PinSnapshotFile snapshotFile_;
   std::shared_ptr<PinSnapshotFile> pinDocument_;
@@ -1742,15 +1857,40 @@ private:
   int hoveredControl_ = -1;
 };
 
+// A recording's card shows a frame half a second in, past the black or
+// half-drawn first frame a capture often starts with; a shorter clip yields
+// nothing there and falls back to its first frame.
+QImage videoPoster(const QString &path) {
+  for (const QString &start : {QStringLiteral("0.5"), QStringLiteral("0")}) {
+    QProcess ffmpeg;
+    ffmpeg.start(QStringLiteral("ffmpeg"),
+                 {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-ss"), start,
+                  QStringLiteral("-i"), path, QStringLiteral("-frames:v"), QStringLiteral("1"),
+                  QStringLiteral("-f"), QStringLiteral("image2pipe"), QStringLiteral("-vcodec"),
+                  QStringLiteral("png"), QStringLiteral("-")});
+    if (!ffmpeg.waitForFinished(5000)) {
+      ffmpeg.kill();
+      ffmpeg.waitForFinished(500);
+      continue;
+    }
+    const QImage frame = QImage::fromData(ffmpeg.readAllStandardOutput(), "PNG");
+    if (!frame.isNull())
+      return frame;
+  }
+  return {};
+}
+
 } // namespace
 
 int runPinnedCapture(const QString &path, PinLifetime lifetime) {
   QImage image;
   {
     StartupTimingScope timing("load pin display image");
+    if (pinIsVideo(path))
+      image = videoPoster(path);
     if (PinSnapshotFile::isOwnedPath(path))
       image.load(PinSnapshotFile::thumbnailPath(path));
-    if (image.isNull())
+    if (image.isNull() && !pinIsVideo(path))
       image.load(path);
   }
   if (image.isNull()) {

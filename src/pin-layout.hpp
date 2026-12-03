@@ -92,6 +92,10 @@ pinInsertionPlan(QVector<QPair<QString, QRect>> column,
 /// Global logical geometry excluding reserved space for bars on any edge.
 [[nodiscard]] QRect pinMonitorWorkArea(const QJsonObject &monitor);
 
+/// Whether a pin shows a screen recording rather than a picture; told by the
+/// file name alone, so it is known before anything is decoded.
+[[nodiscard]] bool pinIsVideo(const QString &path);
+
 /// Control geometry shared by painting and hit testing: labeled actions in
 /// the center, drag/path/folder at top-left, and pin/close at top-right.
 [[nodiscard]] QRectF pinControlRect(const QSize &frame, int index);

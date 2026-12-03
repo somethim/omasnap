@@ -2738,6 +2738,15 @@ bool copyTextToClipboard(const QString &text, QString &error) {
                                 text.toUtf8(), error);
 }
 
+QByteArray fileUriList(const QString &path) {
+  return QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toEncoded() + "\r\n";
+}
+
+bool copyFileToClipboard(const QString &path, QString &error) {
+  return copyToWaylandClipboard(QStringLiteral("text/uri-list"), fileUriList(path),
+                                error);
+}
+
 QString recognizeText(const QImage &image, QString &error) {
   QByteArray payload;
   QBuffer buffer(&payload);

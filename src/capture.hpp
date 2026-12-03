@@ -324,6 +324,11 @@ inline constexpr qint64 kMaxClipboardImageBytes = qint64(256) * 1024 * 1024;
 [[nodiscard]] bool quickOutput(QImage image, QuickOutputMode mode,
                                QString &error, const QSize &logicalSize = {});
 [[nodiscard]] bool copyTextToClipboard(const QString &text, QString &error);
+/** The text/uri-list payload naming one local file, as file managers copy it. */
+[[nodiscard]] QByteArray fileUriList(const QString &path);
+/** Copies a file itself rather than its contents, for pasting into chats and
+ *  file managers; used for recordings, which are too large to copy as bytes. */
+[[nodiscard]] bool copyFileToClipboard(const QString &path, QString &error);
 /** Paints one annotation. `arrowDisplayScale` affects only the on-screen tail
  *  legibility floor for Standard/Pointy arrows; exports use the default 1.0. */
 void paintAnnotation(QPainter &painter, const Annotation &annotation,

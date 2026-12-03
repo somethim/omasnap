@@ -4,6 +4,7 @@
 #include "card-stack.hpp"
 #include "pin-layout.hpp"
 #include "cli-path.hpp"
+#include "capture.hpp"
 #include <QCommandLineParser>
 #include <QJsonArray>
 #include <QImage>
@@ -517,6 +518,18 @@ bool runPinLayoutSmoke(QString &error) {
   rotated.insert(QStringLiteral("reserved"), QJsonArray{40, 30, 20, 10});
   if (pinMonitorWorkArea(rotated) != QRect(-1040, 230, 1020, 1880)) {
     error = QStringLiteral("Reserved edges were scaled or rotated a second time");
+    return false;
+  }
+  // A recording is told by its name, whatever the case, and copies as the
+  // file itself: one percent-encoded URL line ending in CRLF.
+  if (!pinIsVideo(QStringLiteral("/tmp/a.mp4")) || !pinIsVideo(QStringLiteral("b.MKV")) ||
+      !pinIsVideo(QStringLiteral("c.webm")) || !pinIsVideo(QStringLiteral("d.mov")) ||
+      pinIsVideo(QStringLiteral("e.png")) || pinIsVideo(QStringLiteral("mp4"))) {
+    error = QStringLiteral("Recordings were not told apart from pictures by extension");
+    return false;
+  }
+  if (fileUriList(QStringLiteral("/tmp/my clip.mp4")) != "file:///tmp/my%20clip.mp4\r\n") {
+    error = QStringLiteral("A recording's clipboard URI list is malformed");
     return false;
   }
   return true;

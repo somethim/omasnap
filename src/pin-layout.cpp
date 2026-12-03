@@ -1,7 +1,9 @@
 /** @fileoverview Implements pinned-window stacking and dispatch helpers. */
 #include "pin-layout.hpp"
 
+#include <QFileInfo>
 #include <QJsonArray>
+#include <QStringList>
 #include <QImage>
 #include <QRect>
 #include <QTransform>
@@ -23,6 +25,12 @@ QSize pinFrameSize(const QSize &screenSize) {
   const int height = std::clamp(static_cast<int>(std::lround(width * aspect)),
                                 width / 4, width * 2);
   return {width, height};
+}
+
+bool pinIsVideo(const QString &path) {
+  static const QStringList suffixes{QStringLiteral("mp4"), QStringLiteral("mkv"),
+                                    QStringLiteral("webm"), QStringLiteral("mov")};
+  return suffixes.contains(QFileInfo(path).suffix(), Qt::CaseInsensitive);
 }
 
 QImage pinDisplayImage(const QImage &image) {

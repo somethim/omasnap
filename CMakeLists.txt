@@ -29,7 +29,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(PkgConfig REQUIRED)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Core Gui Test Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Core Gui Multimedia Test Widgets)
 find_package(LayerShellQt REQUIRED)
 pkg_check_modules(WaylandClient REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(Libdeflate REQUIRED IMPORTED_TARGET libdeflate)
@@ -112,6 +112,7 @@ target_link_libraries(omasnap_core PUBLIC
   Qt6::Concurrent
   Qt6::Core
   Qt6::Gui
+  Qt6::Multimedia
   Qt6::Widgets
   LayerShellQt::Interface
   PkgConfig::WaylandClient
