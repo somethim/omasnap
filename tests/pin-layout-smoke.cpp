@@ -137,13 +137,13 @@ bool runPinLayoutSmoke(QString &error) {
   for (const int height : {50, 75, 76, 113, 356, 400}) {
     const QSize frame(200, height);
     const QRectF bounds{QPointF(), QSizeF(frame)};
-    for (int control = 0; control < 7; ++control) {
+    for (int control = 0; control < kPinControlCount; ++control) {
       const QRectF rect = pinControlRect(frame, control);
       if (rect.isEmpty() || !bounds.contains(rect)) {
         error = QStringLiteral("A pin control fell outside the preview");
         return false;
       }
-      for (int other = control + 1; other < 7; ++other) {
+      for (int other = control + 1; other < kPinControlCount; ++other) {
         if (rect.intersects(pinControlRect(frame, other))) {
           error = QStringLiteral("Pin controls overlap on a short preview");
           return false;
@@ -156,8 +156,9 @@ bool runPinLayoutSmoke(QString &error) {
     const QRectF close = pinControlRect(frame, 0);
     const QRectF path = pinControlRect(frame, 2);
     const QRectF folder = pinControlRect(frame, 6);
-    if (edit.right() >= copy.left() ||
-        edit.united(copy).center().x() != frame.width() / 2.0 ||
+    const QRectF open = pinControlRect(frame, 7);
+    if (edit.right() >= copy.left() || copy.right() >= open.left() ||
+        copy.top() != open.top() || copy.center().x() != frame.width() / 2.0 ||
         (height >= 113 && edit.center().y() != height / 2.0) ||
         pin.right() >= close.left() || pin.top() != close.top() ||
         path.right() >= folder.left() || path.top() != folder.top()) {
@@ -166,7 +167,7 @@ bool runPinLayoutSmoke(QString &error) {
     }
   }
   if (!pinControlRect(preview, -1).isEmpty() ||
-      !pinControlRect(preview, 7).isEmpty()) {
+      !pinControlRect(preview, kPinControlCount).isEmpty()) {
     error = QStringLiteral("An unknown pin control has a click target");
     return false;
   }
@@ -181,7 +182,7 @@ bool runPinLayoutSmoke(QString &error) {
     tips.insert(pinControlTip(control));
   }
   if (tips.size() != 5 || !pinControlTip(1).isEmpty() ||
-      !pinControlTip(3).isEmpty() || !pinControlTip(7).isEmpty() ||
+      !pinControlTip(3).isEmpty() || !pinControlTip(7).isEmpty() || !pinControlTip(8).isEmpty() ||
       !pinControlTip(-1).isEmpty() || pinControlTip(5, true) == pinControlTip(5, false)) {
     error = QStringLiteral("Pin control tooltips repeat or overflow");
     return false;

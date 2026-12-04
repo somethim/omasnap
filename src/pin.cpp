@@ -928,6 +928,8 @@ protected:
     drawControlButton(painter, revealButtonRect(), QStringLiteral("folder"));
     drawControlButton(painter, copyButtonRect(), QStringLiteral("copy"),
                        QStringLiteral("Copy"));
+    drawControlButton(painter, openButtonRect(), QStringLiteral("open"),
+                       QStringLiteral("Open"));
     drawControlButton(painter, closeButtonRect(), QStringLiteral("close"));
   }
 
@@ -1015,6 +1017,10 @@ protected:
       }
       if (revealButtonRect().contains(position)) {
         revealFile();
+        return;
+      }
+      if (openButtonRect().contains(position)) {
+        openFile();
         return;
       }
       if (editButtonRect().contains(position)) {
@@ -1440,6 +1446,17 @@ protected:
     }, {});
   }
 
+  // The saved file in its own app (xdg-open: the image viewer, the video player), detached on the worker.
+  void openFile() {
+    runAction([path = path_, shared = sharedPath_] {
+      QString error;
+      const QString saved = sharedPinPath(path, shared, error);
+      if (!saved.isEmpty() && !QProcess::startDetached(QStringLiteral("xdg-open"), {saved}))
+        error = QStringLiteral("Could not open the file");
+      return ActionResult{error, saved, {}};
+    }, {});
+  }
+
   void reopenInEditor() {
     // Recordings are cut, not annotated.
     if (video_) {
@@ -1610,6 +1627,9 @@ protected:
           return;
         case Qt::Key_R:
           revealFile();
+          return;
+        case Qt::Key_O:
+          openFile();
           return;
         default:
           break;
@@ -1790,12 +1810,14 @@ private:
 
   [[nodiscard]] QRectF revealButtonRect() const { return controlRect(6); }
 
+  [[nodiscard]] QRectF openButtonRect() const { return controlRect(7); }
+
   [[nodiscard]] QRectF controlRect(int index) const {
     return pinControlRect(size(), index);
   }
 
   [[nodiscard]] int controlRectAt(const QPointF &position) const {
-    for (int index = 0; index < 7; ++index) {
+    for (int index = 0; index < kPinControlCount; ++index) {
       if (controlRect(index).contains(position))
         return index;
     }

@@ -21,7 +21,7 @@ preview keeps it on screen.
   it, or click open monitor space for the full monitor. Explicit region,
   window, fullscreen, and scrolling-region modes remain available.
 - Fresh captures save, copy to the clipboard, and show a floating preview for 7 seconds
-  without taking keyboard focus. Hover for Pin, Edit, Copy, file drag, and Close
+  without taking keyboard focus. Hover for Pin, Edit, Copy, Open (in its own app; O), file drag, and Close
   controls. Use the pin button, `Ctrl+P`, `T` while hovered, or drag the preview to
   keep it on screen. Edit opens on the preview's current monitor.
 - A pointer-side readout that turns any drag into a ruler: the pointer position

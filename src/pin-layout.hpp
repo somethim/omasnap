@@ -96,8 +96,12 @@ pinInsertionPlan(QVector<QPair<QString, QRect>> column,
 /// file name alone, so it is known before anything is decoded.
 [[nodiscard]] bool pinIsVideo(const QString &path);
 
-/// Control geometry shared by painting and hit testing: labeled actions in
-/// the center, drag/path/folder at top-left, and pin/close at top-right.
+/// How many controls a pin has (indexes 0 … count - 1).
+constexpr int kPinControlCount = 8;
+
+/// Control geometry shared by painting and hit testing: labeled actions
+/// (Edit, Copy, Open) in the center, drag/path/folder at top-left, and
+/// pin/close at top-right.
 [[nodiscard]] QRectF pinControlRect(const QSize &frame, int index);
 
 /** Hover tips for icon controls; labeled actions and unknown controls are empty. */

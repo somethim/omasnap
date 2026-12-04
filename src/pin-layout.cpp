@@ -338,7 +338,7 @@ QRectF pinControlRect(const QSize &frame, int index) {
   // separate rows there so the centered actions never cover a corner control.
   const bool compact = frame.height() < 76;
   // The shell's recording card's controls: separate 26 px buttons 4 apart,
-  // 7 from the edges; Edit and Copy side by side along the bottom.
+  // 7 from the edges; Edit, Copy and Open side by side along the bottom.
   const qreal size = compact ? 19 : 26;
   const qreal inset = compact ? 4 : 7;
   const qreal gap = compact ? 3 : 4;
@@ -349,22 +349,25 @@ QRectF pinControlRect(const QSize &frame, int index) {
   const qreal actionY = std::max(frame.height() - 12 - actionHeight,
                                  inset + size + gap);
   const qreal right = frame.width() - inset - size;
+  // the three labeled actions, centered as a row
+  const qreal actionsLeft = (frame.width() - (3 * actionWidth + 2 * actionGap)) / 2;
   switch (index) {
   case 0: // Close
     return {right, inset, size, size};
   case 1: // Copy
-    return {(frame.width() + actionGap) / 2, actionY, actionWidth, actionHeight};
+    return {actionsLeft + actionWidth + actionGap, actionY, actionWidth, actionHeight};
   case 2: // Copy path
     return {inset + dragWidth + gap, inset, size, size};
   case 3: // Edit
-    return {(frame.width() - actionGap) / 2 - actionWidth, actionY,
-            actionWidth, actionHeight};
+    return {actionsLeft, actionY, actionWidth, actionHeight};
   case 4: // Drag out
     return {inset, inset, dragWidth, size};
   case 5: // Pin
     return {right - size - gap, inset, size, size};
   case 6: // Show in folder, beside Copy path
     return {inset + dragWidth + size + gap * 2, inset, size, size};
+  case 7: // Open the file in its app (the image viewer, the video player)
+    return {actionsLeft + 2 * (actionWidth + actionGap), actionY, actionWidth, actionHeight};
   default:
     return {};
   }
