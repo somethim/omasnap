@@ -66,7 +66,7 @@ bool runPinLayoutSmoke(QString &error) {
   // Free drops must keep the whole pin reachable on every screen edge,
   // including the reported case where only three pixels remain visible.
   const QRect mainScreen(0, 0, 3072, 1728);
-  const QSize preview(200, 113);
+  const QSize dropSize(200, 113);
   const QList<QPair<QRect, QRect>> drops{
       {{3069, 1629, 200, 113}, {2858, 1601, 200, 113}},
       {{-197, 600, 200, 113}, {14, 600, 200, 113}},
@@ -77,7 +77,7 @@ bool runPinLayoutSmoke(QString &error) {
   for (const auto &[drop, expected] : drops) {
     const QRect visible = pinVisibleRect(drop, mainScreen, 14);
     if (visible != expected || !mainScreen.contains(visible) ||
-        visible.size() != preview) {
+        visible.size() != dropSize) {
       error = QStringLiteral("An edge drop left the pin clipped or changed its size");
       return false;
     }
@@ -103,6 +103,8 @@ bool runPinLayoutSmoke(QString &error) {
 
   // A bar may reserve any edge (or several). Insets are already logical
   // pixels even on a scaled monitor; both free drops and stacks respect them.
+  // The card's frame (pinFrameSize): 320 wide, the monitor's aspect.
+  const QSize preview(320, 180);
   struct BarCase {
     QJsonArray reserved;
     QRect area;
@@ -111,12 +113,12 @@ bool runPinLayoutSmoke(QString &error) {
     QPoint packed;
   };
   const QList<BarCase> bars{
-      {{36, 0, 0, 0}, {36, 0, 3036, 1728}, {-50, 500}, {50, 500}, {2858, 1601}},
-      {{0, 26, 0, 0}, {0, 26, 3072, 1702}, {500, 10}, {500, 40}, {2858, 1601}},
-      {{0, 0, 30, 0}, {0, 0, 3042, 1728}, {2900, 500}, {2828, 500}, {2828, 1601}},
-      {{0, 0, 0, 40}, {0, 0, 3072, 1688}, {500, 1640}, {500, 1561}, {2858, 1561}},
-      {{36, 26, 30, 40}, {36, 26, 3006, 1662}, {-50, 1640}, {50, 1561}, {2828, 1561}},
-      {{0, 0, 0, 0}, {0, 0, 3072, 1728}, {500, -50}, {500, 14}, {2858, 1601}}};
+      {{36, 0, 0, 0}, {36, 0, 3036, 1728}, {-50, 500}, {50, 500}, {2738, 1534}},
+      {{0, 26, 0, 0}, {0, 26, 3072, 1702}, {500, 10}, {500, 40}, {2738, 1534}},
+      {{0, 0, 30, 0}, {0, 0, 3042, 1728}, {2900, 500}, {2708, 500}, {2708, 1534}},
+      {{0, 0, 0, 40}, {0, 0, 3072, 1688}, {500, 1640}, {500, 1494}, {2738, 1494}},
+      {{36, 26, 30, 40}, {36, 26, 3006, 1662}, {-50, 1640}, {50, 1494}, {2708, 1494}},
+      {{0, 0, 0, 0}, {0, 0, 3072, 1728}, {500, -50}, {500, 14}, {2738, 1534}}};
   QJsonObject monitor{{QStringLiteral("width"), 6144},
                       {QStringLiteral("height"), 3456},
                       {QStringLiteral("scale"), 2}};
@@ -159,7 +161,8 @@ bool runPinLayoutSmoke(QString &error) {
     const QRectF open = pinControlRect(frame, 7);
     if (edit.right() >= copy.left() || copy.right() >= open.left() ||
         copy.top() != open.top() || copy.center().x() != frame.width() / 2.0 ||
-        (height >= 113 && edit.center().y() != height / 2.0) ||
+        edit.top() != copy.top() ||
+        (height >= 113 && edit.center().y() <= height / 2.0) ||
         pin.right() >= close.left() || pin.top() != close.top() ||
         path.right() >= folder.left() || path.top() != folder.top()) {
       error = QStringLiteral("Pin controls lost their centered actions or paired icons");

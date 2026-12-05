@@ -21,6 +21,7 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QToolTip>
 #include <QThreadPool>
 #include <Qt>
 #include <QtCore/qtestsupport_core.h>
@@ -369,7 +370,8 @@ bool runPinInteractionSmoke(QString &error) {
   }
   PinWindow window(image, path, image.size(), PinLifetime::Timed);
   window.show();
-  const QPoint background(100, 95);
+  // Between the top icons and the bottom row of actions: on no control.
+  const QPoint background(100, 55);
   QEnterEvent enter(background, background, window.mapToGlobal(background));
   QApplication::sendEvent(&window, &enter);
   const auto drainActions = [] {
@@ -406,12 +408,7 @@ bool runPinInteractionSmoke(QString &error) {
       return false;
     }
   }
-  const auto isKept = [&] {
-    const QPoint point = pinControlRect(window.size(), 5).center().toPoint();
-    QHelpEvent tip(QEvent::ToolTip, point, window.mapToGlobal(point));
-    QApplication::sendEvent(&window, &tip);
-    return QToolTip::text().startsWith(QStringLiteral("Unpin"));
-  };
+  const auto isKept = [&] { return window.keptForTest(); };
   const auto expectTimed = [&](const QString &action) {
     drainActions();
     if (!isKept())
@@ -585,6 +582,28 @@ bool runPinInteractionSmoke(QString &error) {
     error = QStringLiteral("Holding T repeatedly toggled the preview pin");
     return false;
   }
-  QToolTip::hideText();
+  // A control's tip is painted in the card after a rest on the icon. A popup
+  // surface would take the pointer from the card and hide its controls.
+  const QPoint tipPoint = pinControlRect(window.size(), 0).center().toPoint();
+  QTest::mouseMove(&window, background);
+  QTest::mouseMove(&window, tipPoint);
+  if (!window.tipTextForTest().isEmpty()) {
+    error = QStringLiteral("A control's tip showed before the pointer rested");
+    return false;
+  }
+  if (!QTest::qWaitFor([&] { return !window.tipTextForTest().isEmpty(); }, 4 * kPinTipDelayMs) ||
+      window.tipTextForTest() != pinControlTip(0, window.keptForTest())) {
+    error = QStringLiteral("A control's tip did not show after the pointer rested on it");
+    return false;
+  }
+  if (QToolTip::isVisible()) {
+    error = QStringLiteral("A control's tip opened a popup that takes the pointer from the card");
+    return false;
+  }
+  QTest::mouseMove(&window, background);
+  if (!window.tipTextForTest().isEmpty()) {
+    error = QStringLiteral("A control's tip stayed after the pointer left its icon");
+    return false;
+  }
   return true;
 }

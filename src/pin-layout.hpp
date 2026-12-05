@@ -96,6 +96,9 @@ pinInsertionPlan(QVector<QPair<QString, QRect>> column,
 /// file name alone, so it is known before anything is decoded.
 [[nodiscard]] bool pinIsVideo(const QString &path);
 
+/// How long the pointer rests on an icon before its tip shows.
+constexpr int kPinTipDelayMs = 600;
+
 /// How many controls a pin has (indexes 0 … count - 1).
 constexpr int kPinControlCount = 8;
 

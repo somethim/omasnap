@@ -47,7 +47,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
-#include <QToolTip>
 #include <QVariantAnimation>
 #include <QRegion>
 #include <QtNumeric>
@@ -604,8 +603,6 @@ public:
     // honors when floating, and Hyprland floats an unresizable window on
     // its own instead of first stretching it into a tile.
     setFixedSize(frame);
-    setAttribute(Qt::WA_AlwaysShowToolTips, true);
-    QToolTip::setFont(chromeFont(11));
     setMouseTracking(true);
     connect(&expiry_, &PinExpiry::opacityChanged, this, [this](qreal opacity) {
       opacity_ = opacity;
@@ -681,6 +678,12 @@ public:
       }
       if (std::exchange(documentReloadPending_, false))
         reloadPinDocument();
+    });
+    tipTimer_.setSingleShot(true);
+    tipTimer_.setInterval(kPinTipDelayMs);
+    connect(&tipTimer_, &QTimer::timeout, this, [this] {
+      tipControl_ = hoveredControl_;
+      update();
     });
     toastTimer_.setSingleShot(true);
     connect(&toastTimer_, &QTimer::timeout, this, [this] {
@@ -842,6 +845,8 @@ public:
   ~PinWindow() override { closeButtonWatch(); }
 
   [[nodiscard]] bool hasPinLock() const { return snapshotFile_.isLocked(); }
+  [[nodiscard]] bool keptForTest() const { return expiry_.kept(); }
+  [[nodiscard]] QString tipTextForTest() const { return tipText(); }
 
 protected:
   void showEvent(QShowEvent *event) override {
@@ -931,6 +936,7 @@ protected:
     drawControlButton(painter, openButtonRect(), QStringLiteral("open"),
                        QStringLiteral("Open"));
     drawControlButton(painter, closeButtonRect(), QStringLiteral("close"));
+    paintTip(painter);
   }
 
   void drawControlButton(QPainter &painter, const QRectF &rect,
@@ -1526,29 +1532,11 @@ protected:
     setCursor(control >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
     if (control != hoveredControl_) {
       hoveredControl_ = control;
-      QToolTip::hideText();
+      armTip();
       update();
     }
   }
 
-  // The window is an ordinary toplevel now, so the app's own tooltip can
-  // appear at the cursor instead of a pill painted in one corner. Anchored
-  // to the control's rect so it stays up while the cursor is inside it.
-  bool event(QEvent *event) override {
-    if (event->type() == QEvent::ToolTip) {
-      auto *help = static_cast<QHelpEvent *>(event);
-      const int control = controlRectAt(help->pos());
-      const QString tip = pinControlTip(control, expiry_.kept());
-      if (!tip.isEmpty()) {
-        QToolTip::showText(help->globalPos(), tip, this,
-                           controlRect(control).toAlignedRect());
-      } else {
-        QToolTip::hideText();
-      }
-      return true;
-    }
-    return QWidget::event(event);
-  }
 
 
   // The six-dot control starts a file drag. Its optional PNG and thumbnail
@@ -1700,6 +1688,7 @@ protected:
     watchCompositorDrag(QGuiApplication::keyboardModifiers());
     openStack();
     hoveredControl_ = controlRectAt(event->position());
+    armTip();
     setCursor(hoveredControl_ >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
     update();
   }
@@ -1708,6 +1697,7 @@ protected:
     hovered_ = false;
     updateExpiryPause();
     hoveredControl_ = -1;
+    armTip();
     setCursor(Qt::ArrowCursor);
     reloadStackState();
     update();
@@ -1731,7 +1721,7 @@ private:
 
   void toggleKept() {
     expiry_.setKept(!expiry_.kept());
-    QToolTip::hideText();
+    tipControl_ = -1;
     showToast(expiry_.kept() ? QStringLiteral("Pinned")
                              : QStringLiteral("Fades after 7 seconds"));
   }
@@ -1787,6 +1777,41 @@ private:
           (!free && sameScreen && !state.value(QStringLiteral("hover")).toString().isEmpty());
       return {state.value(QStringLiteral("tilts")).toObject().value(title).toDouble(), interacting};
     }));
+  }
+
+  // The tip of the icon under the pointer shows after a short rest, painted in
+  // the card. A popup surface would take the pointer from the card (the
+  // compositor sends the card a leave) and the controls would vanish under it.
+  void armTip() {
+    tipControl_ = -1;
+    tipTimer_.stop();
+    if (hovered_ && !pinControlTip(hoveredControl_, expiry_.kept()).isEmpty())
+      tipTimer_.start();
+  }
+
+  [[nodiscard]] QString tipText() const {
+    return tipControl_ < 0 ? QString() : pinControlTip(tipControl_, expiry_.kept());
+  }
+
+  void paintTip(QPainter &painter) const {
+    const QString text = tipText();
+    if (text.isEmpty())
+      return;
+    painter.setFont(chromeFont(11));
+    const QFontMetrics metrics(painter.font());
+    constexpr qreal margin = 4;
+    constexpr qreal height = 22;
+    const qreal width = std::min<qreal>(metrics.horizontalAdvance(text) + 20, this->width() - 2 * margin);
+    const QRectF anchor = controlRect(tipControl_);
+    const qreal x = std::clamp(anchor.center().x() - width / 2, margin, this->width() - width - margin);
+    const qreal below = anchor.bottom() + 6;
+    const qreal y = below + height + margin > this->height() ? anchor.top() - 6 - height : below;
+    const QRectF pill(x, y, width, height);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(chromeTheme().toastBackground);
+    painter.drawRoundedRect(pill, height / 2, height / 2);
+    painter.setPen(chromeTheme().toastText);
+    painter.drawText(pill, Qt::AlignCenter, metrics.elidedText(text, Qt::ElideRight, qRound(width - 16)));
   }
 
   void showToast(QString message) {
@@ -1888,6 +1913,8 @@ private:
   int dragStablePolls_ = 0;
   QString toast_;
   QTimer toastTimer_;
+  QTimer tipTimer_;
+  int tipControl_ = -1;
   bool hovered_ = false;
   int hoveredControl_ = -1;
 };
