@@ -53,7 +53,11 @@ preview keeps it on screen.
   ellipses, numbered markers, editable text in Neucha, JetBrains Mono, or Inter
   Display (plain, outlined, or on a readability pill), and secure redaction with
   opaque or randomized non-spatial mosaic output.
-- Per-layer preset or custom colors (including highlighter ink), undo/redo history,
+- Per-layer preset or custom colors (including highlighter ink): hover the color
+  button for the presets, and its custom slot opens a hue wheel and brightness
+  slider you click or drag (the color follows the drag live), plus a hex field
+  that takes `#RRGGBB` with or without `#`. The custom slot shows the last color
+  picked, typed, or sampled. Undo/redo history,
   one-click whole-image or drag-region OCR (the recognized text is shown beside
   the image and copied to the clipboard),
   mesh-gradient backdrops, and rendered drop shadows on standard backdrop cards.
@@ -444,6 +448,10 @@ region after changing the display layout.
 
 ### Annotation editor
 
+Toolbar tooltips open above their button, so they never cover the popover that
+opens below it. Only where there is no room above do they go below, past any
+open popover.
+
 | Input | Action |
 |---|---|
 | `V` | Select/move/resize layers; carrying one past the source grows the canvas; drag empty canvas for a marquee; multi-select outlines each layer without treating the canvas as one layer; wheel scales the selected layer |
@@ -466,6 +474,7 @@ region after changing the display layout.
 | `G` / `Shift+G` | Cycle canvas boundaries forward/backward: Framed, Overflow, Image. Framed auto-grows with the normal frame; Overflow grows only the sides needed by annotations with no frame; Image clips at the original screenshot edge |
 | `W` | Re-present the editor as a normal compositor window, or back as the fullscreen overlay; selection, layers, and undo history carry over |
 | `1`–`8` | Set annotation color; `7` is black and `8` is white |
+| Custom color | In the color popover, click the custom slot. Click or drag on the wheel (hue and saturation) or the slider (brightness); a drag keeps steering past their edges. Click the hex field and type `#RRGGBB` or `RRGGBB`, then `Enter` to apply or `Esc` to cancel; `Ctrl`+`V` pastes. A value that is not a color is marked and not applied. While you type, keys go to the field, not to editor shortcuts |
 | Wheel | Scale selected layer, magnify the spotlight under the cursor, or change active tool size (`Alt`+wheel: selected pen smoothing from 0–6, the next pen's smoothing when none is selected, rectangle corner radius, or spotlight border); while just viewing a zoomed capture, scroll it like a document |
 | `Shift`+wheel | Scroll a zoomed capture sideways (a wide stitch); never changes the zoom |
 | `Ctrl`+wheel · middle-drag | Zoom about the cursor · pan by dragging |

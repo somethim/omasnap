@@ -229,3 +229,38 @@ void drawStatusPill(QPainter &painter, const QRect &bounds,
   painter.setPen(chromeTheme().foreground);
   painter.drawText(pill, Qt::AlignCenter, text);
 }
+
+QRectF instantTooltipRect(const QRectF &bounds, const QRectF &anchor,
+                          const QSizeF &size, const QVector<QRectF> &avoid) {
+  constexpr qreal kMargin = 4.0;
+  constexpr qreal kGap = 6.0;
+  const qreal x = std::clamp(
+      anchor.center().x() - size.width() / 2.0, bounds.left() + kMargin,
+      std::max(bounds.left() + kMargin,
+               bounds.right() - size.width() - kMargin));
+  const auto covers = [&](const QRectF &candidate) {
+    return std::any_of(avoid.begin(), avoid.end(), [&](const QRectF &rect) {
+      return candidate.intersects(rect);
+    });
+  };
+  const QRectF above(x, anchor.top() - kGap - size.height(), size.width(),
+                     size.height());
+  if (above.top() >= bounds.top() + kMargin && !covers(above))
+    return above;
+  QRectF below(x, anchor.bottom() + kGap, size.width(), size.height());
+  // Each step moves below one popover's bottom, so this ends within
+  // avoid.size() passes.
+  for (qsizetype pass = 0; pass <= avoid.size(); ++pass) {
+    const auto hit =
+        std::find_if(avoid.begin(), avoid.end(), [&](const QRectF &rect) {
+          return below.intersects(rect);
+        });
+    if (hit == avoid.end())
+      break;
+    below.moveTop(hit->bottom() + kGap);
+  }
+  if (below.bottom() <= bounds.bottom() - kMargin && !covers(below))
+    return below;
+  return above.translated(
+      0, std::max(0.0, bounds.top() + kMargin - above.top()));
+}

@@ -8,6 +8,7 @@
 
 #include "stitch.hpp"
 #include "icons.hpp"
+#include "color-picker.hpp"
 #include "eyedropper.hpp"
 #include "output-config.hpp"
 #include "overlay-chrome.hpp"
@@ -663,19 +664,18 @@ QPointF constrainedRedactionEndpoint(const QPointF &candidate,
 /// One top-to-bottom pass of the OCR scan band.
 constexpr qint64 kOcrSweepMs = 1200;
 
+/// Instant tooltips are one row this tall; see instantTooltipRect.
+constexpr qreal kInstantTooltipHeight = 28.0;
+
 void drawInstantTooltip(QPainter &painter, const QRect &bounds,
-                        const QRectF &anchor, const QString &text) {
+                        const QRectF &anchor, const QString &text,
+                        const QVector<QRectF> &popovers) {
   if (text.isEmpty())
     return;
   painter.setFont(chromeFont(12));
   const qreal width = painter.fontMetrics().horizontalAdvance(text) + 20;
-  const qreal height = 28;
-  qreal x = std::clamp(anchor.center().x() - width / 2.0, 8.0,
-                       std::max(8.0, bounds.width() - width - 8.0));
-  qreal y = anchor.top() - height - 7;
-  if (y < 6)
-    y = anchor.bottom() + 7;
-  const QRectF pill(x, y, width, height);
+  const QRectF pill = instantTooltipRect(
+      bounds, anchor, {width, kInstantTooltipHeight}, popovers);
   painter.setPen(QPen(chromeTheme().tooltipBorder, 1));
   painter.setBrush(chromeTheme().tooltipBackground);
   painter.drawRoundedRect(pill, 7, 7);
@@ -2057,13 +2057,27 @@ QRectF CaptureEditor::colorPaletteRect() const {
 }
 
 QRectF CaptureEditor::customColorPanelRect() const {
-  QRectF panel(colorPaletteRect().left(), colorPaletteRect().bottom() + 6, 220,
-               150);
+  QRectF panel(QPointF(colorPaletteRect().left(),
+                       colorPaletteRect().bottom() + 6),
+               colorPickerPanelSize());
   if (panel.right() > width() - 8)
     panel.moveRight(width() - 8);
   if (panel.bottom() > height() - 8)
     panel.moveBottom(height() - 8);
   return panel;
+}
+
+QVector<QRectF> CaptureEditor::openPopoverRects() const {
+  QVector<QRectF> popovers;
+  if (shapeMenuOpen_)
+    popovers.push_back(shapeMenuRect());
+  if (colorPaletteOpen_)
+    popovers.push_back(colorPaletteRect());
+  if (customColorPickerOpen_)
+    popovers.push_back(customColorPanelRect());
+  if (textSizeMenuOpen_ && !colorPaletteOpen_ && !customColorPickerOpen_)
+    popovers.push_back(textSizePanelRect());
+  return popovers;
 }
 
 QRectF CaptureEditor::shapeMenuRect() const {
@@ -2078,33 +2092,119 @@ QRectF CaptureEditor::textSizePanelRect() const {
   return {anchor.center().x() - 51, anchor.bottom() + 6, 102, 34};
 }
 
-void CaptureEditor::applyCustomColor(const QPointF &position) {
-  const QRectF panel = customColorPanelRect();
-  const QRectF field = panel.adjusted(12, 12, -36, -12);
-  const QRectF hue(panel.right() - 26, panel.top() + 12, 14,
-                   panel.height() - 24);
-  qreal saturation = customColor_.hsvSaturationF();
-  qreal value = customColor_.valueF();
-  if (hue.contains(position)) {
-    customHue_ =
-        std::clamp((position.y() - hue.top()) / hue.height(), 0.0, 1.0);
-  } else if (field.contains(position)) {
-    saturation =
-        std::clamp((position.x() - field.left()) / field.width(), 0.0, 1.0);
-    value = 1.0 -
-            std::clamp((position.y() - field.top()) / field.height(), 0.0, 1.0);
+void CaptureEditor::dragCustomColor(const QPointF &position) {
+  const ColorPickerLayout layout = colorPickerLayout(customColorPanelRect());
+  qreal hue = customHue_;
+  qreal saturation = std::max<qreal>(0.0, customColor_.hsvSaturationF());
+  qreal value = std::max<qreal>(0.0, customColor_.valueF());
+  if (colorDrag_ == ColorDrag::Wheel) {
+    const WheelPick pick = wheelPickAt(layout.wheel, position);
+    hue = pick.hue;
+    saturation = pick.saturation;
+  } else if (colorDrag_ == ColorDrag::Value) {
+    value = sliderValueAt(layout.value, position);
   } else {
     return;
   }
-  customColor_ = QColor::fromHsvF(customHue_, saturation, value);
+  customHue_ = hue;
+  setCustomColor(QColor::fromHsvF(hue, saturation, value), false);
+}
+
+void CaptureEditor::setCustomColor(const QColor &color, bool commit) {
+  customColor_ = color;
+  // Gray has no hue of its own: keep the wheel's, so brightening a gray
+  // that was dragged dark comes back the color it was.
+  if (color.hsvHueF() >= 0 && color.hsvSaturationF() > 0)
+    customHue_ = color.hsvHueF();
   usingCustomColor_ = true;
+  const QRectF palette = toolbarButtonRect(QStringLiteral("palette"));
+  QRegion damage(customColorPanelRect().adjusted(-2, -2, 2, 2).toAlignedRect());
+  damage |= QRegion(colorPaletteRect().adjusted(-2, -2, 2, 2).toAlignedRect());
+  damage |= QRegion(palette.adjusted(-2, -2, 2, 2).toAlignedRect());
   if (selectedAnnotation_ >= 0 && selectedAnnotation_ < annotations_.size() &&
       annotations_.at(selectedAnnotation_).kind !=
           Annotation::Kind::Redaction) {
     annotations_[selectedAnnotation_].color = customColor_;
-    commitPatch({selectedAnnotation_});
+    if (commit)
+      commitPatch({selectedAnnotation_});
+    else
+      colorDragRecolored_ = true;
+    update();
+    return;
   }
+  update(damage);
+}
+
+void CaptureEditor::beginHexEdit() {
+  hexEditing_ = true;
+  hexReplaceOnType_ = true;
+  hexRejected_ = false;
+  hexDraft_ = customColor_.name(QColor::HexRgb).toUpper();
+  setStatus(QStringLiteral("Type a hex color · Enter applies · Esc cancels"));
   update();
+}
+
+void CaptureEditor::endHexEdit(bool apply) {
+  if (!hexEditing_)
+    return;
+  if (apply) {
+    const std::optional<QColor> color = parseHexColor(hexDraft_);
+    if (!color) {
+      hexRejected_ = true;
+      setStatus(QStringLiteral("Not a color · type #RRGGBB"));
+      return;
+    }
+    setCustomColor(*color, true);
+    setStatus(QStringLiteral("Color %1").arg(color->name(QColor::HexRgb).toUpper()));
+  } else {
+    setStatus(toolStatus());
+  }
+  hexEditing_ = false;
+  hexRejected_ = false;
+  hexDraft_.clear();
+  update();
+}
+
+bool CaptureEditor::handleHexKey(QKeyEvent *event) {
+  if (hexEditing_ && !customColorPickerOpen_) {
+    hexEditing_ = false;
+    hexDraft_.clear();
+  }
+  if (!hexEditing_)
+    return false;
+  event->accept();
+  const int key = event->key();
+  if (key == Qt::Key_Escape) {
+    endHexEdit(false);
+    return true;
+  }
+  if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+    endHexEdit(true);
+    return true;
+  }
+  QString typed;
+  if (event->matches(QKeySequence::Paste))
+    typed = QGuiApplication::clipboard()->text().trimmed();
+  else if (!(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier |
+                                   Qt::MetaModifier)))
+    typed = event->text();
+  constexpr qsizetype kHexDraftLimit = 9; // room to show what went wrong
+  if (key == Qt::Key_Backspace) {
+    if (hexReplaceOnType_)
+      hexDraft_.clear();
+    else
+      hexDraft_.chop(1);
+  } else if (!typed.isEmpty() && typed.at(0).isPrint()) {
+    if (hexReplaceOnType_)
+      hexDraft_.clear();
+    hexDraft_ = (hexDraft_ + typed).left(kHexDraftLimit);
+  } else {
+    return true; // swallowed: no editor shortcut fires while typing a color
+  }
+  hexReplaceOnType_ = false;
+  hexRejected_ = false;
+  update(customColorPanelRect().adjusted(-2, -2, 2, 2).toAlignedRect());
+  return true;
 }
 
 namespace {
@@ -4502,6 +4602,8 @@ void CaptureEditor::keyPressEvent(QKeyEvent *event) {
     event->accept();
     return;
   }
+  if (handleHexKey(event))
+    return;
   const Tool toolBefore = tool_;
   const QString statusBefore = status_;
   const bool dismiss = event->key() == Qt::Key_Escape ||
@@ -5194,10 +5296,24 @@ QRegion CaptureEditor::pointerMotionRegion(const QPointF &point,
   if (phase_ != Phase::Edit)
     return damage;
 
-  for (const ToolbarButton &button : toolbarButtons()) {
+  const QVector<ToolbarButton> buttons = toolbarButtons();
+  for (const ToolbarButton &button : buttons) {
     if (button.rect.contains(point)) {
-      // Includes the hover button and its longest tooltip above/below it.
+      // Includes the hover button and its longest tooltip above/below it,
+      // and wherever that tooltip lands past the open popovers.
       add(button.rect.adjusted(-260, -45, 260, 75));
+      add(instantTooltipRect(rect(), button.rect,
+                             {520, kInstantTooltipHeight},
+                             openPopoverRects()));
+      // A hovered tooltip stands in for the armed tool's own hint, which
+      // comes back when the pointer leaves the toolbar.
+      const QString armed = toolAction(tool_);
+      for (const ToolbarButton &tool : buttons) {
+        if (tool.action == armed ||
+            (tool_ == Tool::Arrow &&
+             tool.action.startsWith(QStringLiteral("tool-arrow-"))))
+          add(tool.rect.adjusted(-260, -45, 260, 75));
+      }
       break;
     }
   }
@@ -5414,6 +5530,7 @@ void CaptureEditor::mouseMoveEvent(QMouseEvent *event) {
   }
   LiveCanvas oldCanvas;
   const QRegion oldPointerVisual = pointerMotionRegion(cursor_, &oldCanvas);
+  const QVector<QRectF> oldPopovers = openPopoverRects();
   const QRectF oldSelection = selection_;
   const int oldHoveredWindow = hoveredWindow_;
   cursor_ = event->position();
@@ -5421,6 +5538,12 @@ void CaptureEditor::mouseMoveEvent(QMouseEvent *event) {
     return;
   if (capturePending_)
     return;
+  if (colorDrag_ != ColorDrag::None) {
+    // Held on the picker: the popovers stay open wherever the pointer goes.
+    dragCustomColor(cursor_);
+    queuePointerRepaint(oldPointerVisual | pointerMotionRegion(cursor_));
+    return;
+  }
   if (phase_ == Phase::Select) {
     if (!dragging_)
       trackRecentsHover();
@@ -5724,9 +5847,10 @@ void CaptureEditor::mouseMoveEvent(QMouseEvent *event) {
     textSizeMenuOpen_ = overTextAnchor || overTextSizes || approachingTextSizes;
     if (!textSizeMenuOpen_)
       textSizeIntentOrigin_ = {};
+    // A focused hex field holds its popovers open until it is done with.
     colorPaletteOpen_ = overPaletteAnchor || overPalette || overCustom ||
                         overCustomAnchor || approachingPalette ||
-                        approachingCustom;
+                        approachingCustom || hexEditing_;
     if (!colorPaletteOpen_) {
       customColorPickerOpen_ = false;
       paletteIntentOrigin_ = {};
@@ -5736,6 +5860,16 @@ void CaptureEditor::mouseMoveEvent(QMouseEvent *event) {
   updatePointerCursor();
   LiveCanvas canvas;
   QRegion damage = oldPointerVisual | pointerMotionRegion(cursor_, &canvas);
+  // A popover opening or closing on hover repaints where it is and was:
+  // pointer damage alone left a closed panel's pixels on screen.
+  if (const QVector<QRectF> popovers = openPopoverRects();
+      popovers != oldPopovers) {
+    for (const QRectF &popover : oldPopovers + popovers)
+      damage |= QRegion(popover.adjusted(-2, -2, 2, 2).toAlignedRect());
+    // The button a popover hangs from shows it open, too.
+    for (const ToolbarButton &button : toolbarButtons(nullptr, false))
+      damage |= QRegion(button.rect.adjusted(-2, -2, 2, 2).toAlignedRect());
+  }
   if (phase_ == Phase::Edit)
     damage |= liveCanvasDamage(oldCanvas, canvas);
   if (phase_ == Phase::Select && dragging_ && oldSelection != selection_) {
@@ -5839,10 +5973,32 @@ void CaptureEditor::mousePressEvent(QMouseEvent *event) {
     return;
   }
   if (customColorPickerOpen_) {
-    if (customColorPanelRect().contains(cursor_)) {
-      applyCustomColor(cursor_);
+    const QRectF panel = customColorPanelRect();
+    const ColorPickerLayout layout = colorPickerLayout(panel);
+    if (panel.contains(cursor_)) {
+      const bool overHex = layout.hex.united(layout.swatch).contains(cursor_);
+      if (hexEditing_ && !overHex)
+        endHexEdit(parseHexColor(hexDraft_).has_value());
+      if (overHex) {
+        if (!hexEditing_)
+          beginHexEdit();
+        return;
+      }
+      // The press grabs the wheel or the slider and the drag keeps steering
+      // it, past its edge too, until the button comes up.
+      const qreal radius = layout.wheel.width() / 2.0;
+      const QPointF offset = cursor_ - layout.wheel.center();
+      if (std::hypot(offset.x(), offset.y()) <= radius + 4.0)
+        colorDrag_ = ColorDrag::Wheel;
+      else if (layout.value.adjusted(-6, -4, 6, 4).contains(cursor_))
+        colorDrag_ = ColorDrag::Value;
+      colorDragRecolored_ = false;
+      dragCustomColor(cursor_);
       return;
     }
+    if (hexEditing_)
+      endHexEdit(parseHexColor(hexDraft_).has_value());
+    hexEditing_ = false;
     customColorPickerOpen_ = false;
     if (!colorPaletteRect().contains(cursor_)) {
       update();
@@ -6161,6 +6317,14 @@ void CaptureEditor::mouseReleaseEvent(QMouseEvent *event) {
   if (event->button() == Qt::MiddleButton && panning_) {
     panning_ = false;
     updatePointerCursor();
+    return;
+  }
+  if (event->button() == Qt::LeftButton && colorDrag_ != ColorDrag::None) {
+    dragCustomColor(event->position());
+    colorDrag_ = ColorDrag::None;
+    if (colorDragRecolored_)
+      commitPatch({selectedAnnotation_});
+    colorDragRecolored_ = false;
     return;
   }
   if (capturePending_ || event->button() != Qt::LeftButton || !dragging_)
@@ -7814,61 +7978,6 @@ void CaptureEditor::paintEdit(QPainter &painter) {
   }
   painter.restore();
   paintOcrOverlay(painter, sourceImage, editScale());
-  if (shapeMenuOpen_) {
-    painter.setPen(QPen(chromeTheme().panelBorder.brush(shapeMenuRect()), 1));
-    painter.setBrush(chromeTheme().surface);
-    painter.drawRoundedRect(shapeMenuRect(), 9, 9);
-  }
-  if (colorPaletteOpen_) {
-    painter.setPen(QPen(chromeTheme().panelBorder.brush(colorPaletteRect()), 1));
-    painter.setBrush(chromeTheme().surface);
-    painter.drawRoundedRect(colorPaletteRect(), 9, 9);
-  }
-  if (customColorPickerOpen_) {
-    const QRectF panel = customColorPanelRect();
-    const QRectF field = panel.adjusted(12, 12, -36, -12);
-    const QRectF hue(panel.right() - 26, panel.top() + 12, 14,
-                     panel.height() - 24);
-    painter.setPen(QPen(chromeTheme().panelBorder.brush(panel), 1));
-    painter.setBrush(chromeTheme().surface);
-    painter.drawRoundedRect(panel, 10, 10);
-
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor::fromHsvF(customHue_, 1.0, 1.0));
-    painter.drawRoundedRect(field, 5, 5);
-    QLinearGradient white(field.topLeft(), field.topRight());
-    white.setColorAt(0, Qt::white);
-    white.setColorAt(1, QColor(255, 255, 255, 0));
-    painter.setBrush(white);
-    painter.drawRoundedRect(field, 5, 5);
-    QLinearGradient black(field.topLeft(), field.bottomLeft());
-    black.setColorAt(0, QColor(0, 0, 0, 0));
-    black.setColorAt(1, Qt::black);
-    painter.setBrush(black);
-    painter.drawRoundedRect(field, 5, 5);
-
-    QLinearGradient hues(hue.topLeft(), hue.bottomLeft());
-    hues.setColorAt(0.0, QColor::fromHsvF(0.0, 1, 1));
-    hues.setColorAt(1.0 / 6.0, QColor::fromHsvF(1.0 / 6.0, 1, 1));
-    hues.setColorAt(2.0 / 6.0, QColor::fromHsvF(2.0 / 6.0, 1, 1));
-    hues.setColorAt(3.0 / 6.0, QColor::fromHsvF(3.0 / 6.0, 1, 1));
-    hues.setColorAt(4.0 / 6.0, QColor::fromHsvF(4.0 / 6.0, 1, 1));
-    hues.setColorAt(5.0 / 6.0, QColor::fromHsvF(5.0 / 6.0, 1, 1));
-    hues.setColorAt(1.0, QColor::fromHsvF(1.0, 1, 1));
-    painter.setBrush(hues);
-    painter.drawRoundedRect(hue, 4, 4);
-
-    const QPointF fieldMarker(
-        field.left() + customColor_.hsvSaturationF() * field.width(),
-        field.bottom() - customColor_.valueF() * field.height());
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(Qt::white, 2));
-    painter.drawEllipse(fieldMarker, 5, 5);
-    const qreal hueY = hue.top() + customHue_ * hue.height();
-    painter.drawLine(QPointF(hue.left() - 2, hueY),
-                     QPointF(hue.right() + 2, hueY));
-  }
-
   if (textEditing()) {
     // Cream pill under the transparent inline editor, and
     // a caret spanning the glyph box rather than the face's whole line height.
@@ -7931,6 +8040,105 @@ void CaptureEditor::paintEdit(QPainter &painter) {
     for (const QRectF &handle : cropHandleRects())
       if (!handle.isEmpty())
         painter.drawRoundedRect(handle, 3, 3);
+  }
+
+  // Popovers sit over the canvas chrome (its boundary and crop handles),
+  // under their own buttons, which the toolbar loop below draws.
+  if (shapeMenuOpen_) {
+    painter.setPen(QPen(chromeTheme().panelBorder.brush(shapeMenuRect()), 1));
+    painter.setBrush(chromeTheme().surface);
+    painter.drawRoundedRect(shapeMenuRect(), 9, 9);
+  }
+  if (colorPaletteOpen_) {
+    painter.setPen(QPen(chromeTheme().panelBorder.brush(colorPaletteRect()), 1));
+    painter.setBrush(chromeTheme().surface);
+    painter.drawRoundedRect(colorPaletteRect(), 9, 9);
+  }
+  if (customColorPickerOpen_) {
+    const QRectF panel = customColorPanelRect();
+    const ColorPickerLayout layout = colorPickerLayout(panel);
+    const qreal saturation = std::max<qreal>(0.0, customColor_.hsvSaturationF());
+    const qreal value = std::max<qreal>(0.0, customColor_.valueF());
+    painter.setPen(QPen(chromeTheme().panelBorder.brush(panel), 1));
+    painter.setBrush(chromeTheme().surface);
+    painter.drawRoundedRect(panel, 10, 10);
+
+    // Hue around the rim (counter-clockwise from 3 o'clock, as
+    // wheelPickAt reads it), white toward the center, darkened by value.
+    painter.setPen(Qt::NoPen);
+    QConicalGradient hues(layout.wheel.center(), 0);
+    for (int step = 0; step <= 6; ++step)
+      hues.setColorAt(step / 6.0, QColor::fromHsvF(std::min(step / 6.0, 1.0),
+                                                   1, 1));
+    painter.setBrush(hues);
+    painter.drawEllipse(layout.wheel);
+    QRadialGradient white(layout.wheel.center(), layout.wheel.width() / 2.0);
+    white.setColorAt(0, Qt::white);
+    white.setColorAt(1, QColor(255, 255, 255, 0));
+    painter.setBrush(white);
+    painter.drawEllipse(layout.wheel);
+    painter.setBrush(QColor(0, 0, 0, qRound((1.0 - value) * 255)));
+    painter.drawEllipse(layout.wheel);
+
+    QLinearGradient values(layout.value.topLeft(), layout.value.bottomLeft());
+    values.setColorAt(0, QColor::fromHsvF(customHue_, saturation, 1));
+    values.setColorAt(1, Qt::black);
+    painter.setPen(QPen(chromeAlpha(chromeTheme().foreground, 40), 1));
+    painter.setBrush(values);
+    painter.drawRoundedRect(layout.value, 4, 4);
+
+    // Markers: a ring on the wheel, a bar across the slider, both in the
+    // color they stand for so they read on light and dark alike.
+    const QPointF wheelMarker =
+        wheelPointFor(layout.wheel, customHue_, saturation);
+    painter.setBrush(customColor_);
+    painter.setPen(QPen(Qt::black, 4));
+    painter.drawEllipse(wheelMarker, 6, 6);
+    painter.setPen(QPen(Qt::white, 2));
+    painter.drawEllipse(wheelMarker, 6, 6);
+    const qreal valueY = layout.value.top() + (1.0 - value) * layout.value.height();
+    const QRectF valueMarker(layout.value.left() - 3, valueY - 3,
+                             layout.value.width() + 6, 6);
+    painter.setPen(QPen(Qt::black, 3));
+    painter.drawRoundedRect(valueMarker, 3, 3);
+    painter.setPen(QPen(Qt::white, 1.5));
+    painter.drawRoundedRect(valueMarker, 3, 3);
+
+    // The hex row: what the color is, and a field to type one.
+    const ChromeTheme &theme = chromeTheme();
+    painter.setPen(QPen(chromeAlpha(theme.foreground, 80), 1));
+    painter.setBrush(customColor_);
+    painter.drawEllipse(layout.swatch.adjusted(3, 3, -3, -3));
+    const bool hexHovered = layout.hex.contains(cursor_);
+    const QColor hexBorder = hexRejected_ ? theme.warning
+                             : hexEditing_ ? theme.accent
+                             : chromeAlpha(theme.foreground, hexHovered ? 64 : 34);
+    painter.setPen(QPen(hexBorder, hexEditing_ || hexRejected_ ? 1.5 : 1));
+    painter.setBrush(hexHovered && !hexEditing_ ? theme.buttonHover : theme.button);
+    painter.drawRoundedRect(layout.hex, 7, 7);
+    painter.setFont(chromeMonoFont(13));
+    const QRectF hexText = layout.hex.adjusted(10, 0, -10, 0);
+    const QString shown =
+        hexEditing_ ? hexDraft_ : customColor_.name(QColor::HexRgb).toUpper();
+    if (hexEditing_ && hexReplaceOnType_) {
+      // The whole value is selected: typing replaces it.
+      const QRectF selected(
+          hexText.left() - 2, layout.hex.top() + 6,
+          painter.fontMetrics().horizontalAdvance(shown) + 4,
+          layout.hex.height() - 12);
+      painter.setPen(Qt::NoPen);
+      painter.setBrush(chromeAlpha(theme.accent, 110));
+      painter.drawRoundedRect(selected, 3, 3);
+    }
+    painter.setPen(hexRejected_ ? theme.warning : theme.foreground);
+    painter.drawText(hexText, Qt::AlignVCenter | Qt::AlignLeft, shown);
+    if (hexEditing_ && !hexReplaceOnType_) {
+      const qreal caretX =
+          hexText.left() + painter.fontMetrics().horizontalAdvance(shown) + 1;
+      painter.setPen(QPen(theme.foreground, 1.5));
+      painter.drawLine(QPointF(caretX, layout.hex.top() + 7),
+                       QPointF(caretX, layout.hex.bottom() - 7));
+    }
   }
 
   const QString currentTool = toolAction(tool_);
@@ -7999,6 +8207,13 @@ void CaptureEditor::paintEdit(QPainter &painter) {
                           : selected ? theme.buttonSelectedText
                           : hovered ? theme.buttonHoverText : theme.buttonText;
       drawToolbarIcon(painter, button.rect, icon, button.label, text);
+      if (button.action == QStringLiteral("custom-color") &&
+          customColor_.isValid()) {
+        // The custom slot holds the last color picked, typed, or sampled.
+        painter.setPen(QPen(Qt::white, 1.5));
+        painter.setBrush(customColor_);
+        painter.drawEllipse(button.rect.center(), 4.5, 4.5);
+      }
     }
   }
   if (textSizeMenuOpen_ && !colorPaletteOpen_ && !customColorPickerOpen_) {
@@ -8047,7 +8262,7 @@ void CaptureEditor::paintEdit(QPainter &painter) {
   }
   if (hoveredButton) {
     drawInstantTooltip(painter, rect(), hoveredButton->rect,
-                       hoveredButton->tooltip);
+                       hoveredButton->tooltip, openPopoverRects());
   } else if (tool_ == Tool::Arrow || tool_ == Tool::Line ||
              tool_ == Tool::Freehand || tool_ == Tool::Highlighter ||
              tool_ == Tool::Marker || tool_ == Tool::Redact ||
@@ -8092,7 +8307,8 @@ void CaptureEditor::paintEdit(QPainter &painter) {
           tooltip = QStringLiteral("Size %1 · Scroll wheel")
                         .arg(qRound(annotationSize_));
         }
-        drawInstantTooltip(painter, rect(), button.rect, tooltip);
+        drawInstantTooltip(painter, rect(), button.rect, tooltip,
+                           openPopoverRects());
         break;
       }
     }

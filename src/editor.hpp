@@ -408,6 +408,14 @@ public:
     return customColorPickerOpen_;
   }
   [[nodiscard]] bool shapeMenuOpenForTest() const { return shapeMenuOpen_; }
+  /// The custom color the picker holds, and whether its hex field is being
+  /// typed in. Test accessors.
+  [[nodiscard]] QColor customColorForTest() const { return customColor_; }
+  [[nodiscard]] QColor annotationColorForTest() const {
+    return annotationColor();
+  }
+  [[nodiscard]] bool hexEditingForTest() const { return hexEditing_; }
+  [[nodiscard]] bool hexRejectedForTest() const { return hexRejected_; }
   /// Whether window selection is active in the select phase. Test accessor.
   [[nodiscard]] bool windowModeForTest() const { return windowMode_; }
   /// Whether clicks are inferred as window/fullscreen while drags stay areas.
@@ -495,6 +503,8 @@ private:
   [[nodiscard]] QRectF customColorPanelRect() const;
   [[nodiscard]] QRectF shapeMenuRect() const;
   [[nodiscard]] QRectF textSizePanelRect() const;
+  /// Every popover open under the toolbar; tooltips never cover them.
+  [[nodiscard]] QVector<QRectF> openPopoverRects() const;
   [[nodiscard]] QVector<QRectF> cropHandleRects() const;
   [[nodiscard]] int cropHandleAt(const QPointF &point) const;
   /// Fit-to-window rect for the selection (unaffected by the view zoom/pan).
@@ -573,7 +583,18 @@ private:
   /// Commits what is in the inline editor. `keepSelected` leaves the text
   /// layer selected afterwards (Esc), so Backspace or Del can remove it.
   void acceptText(bool keepSelected = false);
-  void applyCustomColor(const QPointF &position);
+  /// Steers the picker's wheel or brightness slider (whichever the press
+  /// grabbed) to `position`, clamped, as a live preview.
+  void dragCustomColor(const QPointF &position);
+  /// Makes `color` the custom color in use and recolors the selected layer;
+  /// `commit` records that recolor in the operation log.
+  void setCustomColor(const QColor &color, bool commit);
+  /// Starts typing in the picker's hex field, or ends it: `apply` takes the
+  /// draft when it is a color and leaves the field open, marked, when not.
+  void beginHexEdit();
+  void endHexEdit(bool apply);
+  /// Every key while the hex field is focused; true when it was consumed.
+  bool handleHexKey(QKeyEvent *event);
   void applyEditState(const EditState &state);
   void cancelActiveDragForHistory();
   /// Opens the inline editor at `point` with room for `lineCapacity` lines:
@@ -873,6 +894,17 @@ private:
   PaletteConfig paletteConfig_ = defaultPaletteConfig();
   QColor customColor_;
   qreal customHue_ = 0.98;
+  /// Which picker control the held button steers; None outside a drag.
+  enum class ColorDrag { None, Wheel, Value };
+  ColorDrag colorDrag_ = ColorDrag::None;
+  /// A drag recolored the selected layer; the release commits it once.
+  bool colorDragRecolored_ = false;
+  bool hexEditing_ = false;
+  /// Typing replaces the shown hex until the first edit.
+  bool hexReplaceOnType_ = false;
+  /// The last Enter found no color in the draft; shown until it changes.
+  bool hexRejected_ = false;
+  QString hexDraft_;
   int nextMarker_ = 1;
   qreal annotationSize_ = 4.0;
   ArrowStyle arrowStyle_ = ArrowStyle::Standard;

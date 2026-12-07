@@ -101,6 +101,7 @@ change that touches the principle, not just this summary.
 | `src/icons.cpp/.hpp` | Vector icon renderer for toolbar and pin controls |
 | `src/cli-path.cpp/.hpp` | Command-line image target resolution |
 | `src/eyedropper.cpp/.hpp` | Display-to-source color sampling |
+| `src/color-picker.cpp/.hpp` | Custom color picker geometry (hue wheel, brightness slider) and hex parsing |
 | `tests/*-smoke.cpp/.hpp` | `omasnap_tests`, headless Qt Test coverage: offscreen region clicks, async capture, single-instance handover, stitching fixtures |
 | `docs/` | Longer writeups of the principles above — read before changing behavior they cover |
 | `bin/build`, `bin/test` | Build, and test through ctest |

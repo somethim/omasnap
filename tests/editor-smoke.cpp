@@ -21,6 +21,8 @@
 #include "recent-persistence-smoke.hpp"
 #include "instance-lock-smoke.hpp"
 #include "palette-config-smoke.hpp"
+#include "color-picker-smoke.hpp"
+#include "color-picker.hpp"
 #include "pin-layout-smoke.hpp"
 #include "stitch-smoke.hpp"
 #include "scroll-startup-smoke.hpp"
@@ -1794,6 +1796,221 @@ bool runPointerDamageRegionCheck(QString &error) {
 /** Pointer damage must cover every pixel a carried layer changes. grab()
  *  repaints the whole widget, so it cannot see a pixel a partial repaint
  *  missed; this compares it against what the backing store really holds. */
+/** Pixels the backing store shows that a full repaint would change; -1 when
+ *  this platform's backing store cannot be read back. */
+qint64 staleBackingStorePixels(QWidget &widget) {
+  QPaintDevice *device = widget.backingStore()->paintDevice();
+  if (!device || device->devType() != QInternal::Image)
+    return -1;
+  const QImage shown = static_cast<QImage *>(device)->convertToFormat(
+      QImage::Format_ARGB32_Premultiplied);
+  const QImage fresh = widget.grab().toImage().convertToFormat(
+      QImage::Format_ARGB32_Premultiplied);
+  if (shown.size() != fresh.size())
+    return -1;
+  qint64 stale = 0;
+  for (int y = 0; y < shown.height(); ++y) {
+    const auto *was = reinterpret_cast<const QRgb *>(shown.constScanLine(y));
+    const auto *want = reinterpret_cast<const QRgb *>(fresh.constScanLine(y));
+    for (int x = 0; x < shown.width(); ++x) {
+      // Resampling may differ by a level or two between a span that starts
+      // at the image edge and one that starts at a damage rectangle.
+      constexpr int slop = 16;
+      if (std::abs(qRed(was[x]) - qRed(want[x])) > slop ||
+          std::abs(qGreen(was[x]) - qGreen(want[x])) > slop ||
+          std::abs(qBlue(was[x]) - qBlue(want[x])) > slop ||
+          std::abs(qAlpha(was[x]) - qAlpha(want[x])) > slop)
+        ++stale;
+    }
+  }
+  return stale;
+}
+
+/** The custom color popover: the wheel and the brightness slider follow a
+ *  drag (past their edges too) as a live preview, the hex field takes
+ *  #RRGGBB with or without # and refuses anything else, toolbar tips sit
+ *  above the button instead of over the open palette, and a popover that
+ *  closes on hover leaves nothing behind on screen. */
+bool runCustomColorPickerCheck(QApplication &application, QString &error) {
+  CaptureData capture;
+  capture.monitor.name = QStringLiteral("TEST");
+  capture.monitor.geometry = {0, 0, 1000, 700};
+  capture.monitor.pixelSize = {1000, 700};
+  capture.monitor.scale = 1.0;
+  capture.source = QImage(600, 400, QImage::Format_ARGB32_Premultiplied);
+  capture.source.fill(QColor(QStringLiteral("#d8dde6")));
+  capture.previewSize = capture.source.size();
+  OperationLog log;
+  log.previewSize = capture.previewSize;
+  CaptureEditor editor(capture, CaptureEditor::CaptureMode::File,
+                       QuickOutputMode::None, log);
+  editor.resize(1000, 700);
+  editor.show();
+  if (!QTest::qWaitForWindowExposed(&editor)) {
+    error = QStringLiteral("picker smoke window was never exposed");
+    return false;
+  }
+  const auto fail = [&](const QString &message) {
+    error = message;
+    editor.close();
+    return false;
+  };
+
+  const QRectF paletteButton =
+      editor.toolbarButtonRectForTest(QStringLiteral("palette"));
+  QTest::mouseMove(&editor, paletteButton.center().toPoint());
+  application.processEvents();
+  if (!editor.colorPaletteOpenForTest())
+    return fail(QStringLiteral("hovering the color button did not open the "
+                               "palette"));
+  // The button's tip must not hide the swatches under it (it used to sit
+  // right over swatches 4-8 when the toolbar hugged the top edge).
+  const QRectF palette = editor.colorPaletteRectForTest();
+  const QImage hovered = editor.grab().toImage();
+  const QString artifacts = QDir(QCoreApplication::applicationDirPath())
+                                .filePath(QStringLiteral("smoke-output"));
+  QDir().mkpath(artifacts);
+  hovered.save(artifacts + QStringLiteral("/picker-tip.png"));
+  const PaletteConfig presets = defaultPaletteConfig();
+  for (int index = 0; index < 8; ++index) {
+    const QPoint center(qRound(palette.left() + 4 + index * 28 + 12),
+                        qRound(palette.top() + 4 + 14));
+    const QColor shown = hovered.pixelColor(center);
+    const QColor want = presets.palette.at(static_cast<std::size_t>(index));
+    if (std::abs(shown.red() - want.red()) > 24 ||
+        std::abs(shown.green() - want.green()) > 24 ||
+        std::abs(shown.blue() - want.blue()) > 24)
+      return fail(QStringLiteral("swatch %1 is covered while its button's "
+                                 "tip shows (%2)")
+                      .arg(index + 1)
+                      .arg(shown.name()));
+  }
+
+  QTest::mouseMove(
+      &editor,
+      editor.toolbarButtonCenterForTest(QStringLiteral("custom-color")));
+  QTest::mouseClick(
+      &editor, Qt::LeftButton, Qt::NoModifier,
+      editor.toolbarButtonCenterForTest(QStringLiteral("custom-color")));
+  if (!editor.customColorPickerOpenForTest())
+    return fail(QStringLiteral("the custom color button did not open the "
+                               "picker"));
+  const ColorPickerLayout layout =
+      colorPickerLayout(editor.customColorPanelRectForTest());
+
+  // Press at the wheel's 3 o'clock rim, drag up to 12 o'clock and beyond the
+  // panel: the color follows the whole way and the popover stays open.
+  const QPointF rim(layout.wheel.right() - 1, layout.wheel.center().y());
+  QTest::mouseMove(&editor, rim.toPoint());
+  QTest::mousePress(&editor, Qt::LeftButton, Qt::NoModifier, rim.toPoint());
+  const int pressedHue = editor.customColorForTest().hsvHue();
+  if (pressedHue > 3 && pressedHue < 357)
+    return fail(QStringLiteral("pressing the wheel's red rim picked hue %1")
+                    .arg(pressedHue));
+  const QPoint top = QPointF(layout.wheel.center().x(), layout.wheel.top() + 1)
+                         .toPoint();
+  QTest::mouseMove(&editor, top);
+  const int liveHue = editor.customColorForTest().hsvHue();
+  if (std::abs(liveHue - 90) > 3)
+    return fail(QStringLiteral("dragging to the wheel's top showed hue %1, "
+                               "not 90")
+                    .arg(liveHue));
+  const QPoint outside(qRound(layout.wheel.center().x()), 690);
+  QTest::mouseMove(&editor, outside);
+  if (!editor.customColorPickerOpenForTest())
+    return fail(QStringLiteral("dragging past the picker closed it"));
+  if (std::abs(editor.customColorForTest().hsvHue() - 270) > 3 ||
+      editor.customColorForTest().hsvSaturation() < 250)
+    return fail(QStringLiteral("a drag below the wheel did not clamp to its "
+                               "bottom rim (hue %1)")
+                    .arg(editor.customColorForTest().hsvHue()));
+  QTest::mouseRelease(&editor, Qt::LeftButton, Qt::NoModifier, outside);
+  if (!editor.customColorPickerOpenForTest())
+    return fail(QStringLiteral("releasing past the picker closed it"));
+
+  // The brightness slider: drag from the top to the bottom.
+  QTest::mouseMove(&editor, layout.value.center().toPoint());
+  QTest::mousePress(&editor, Qt::LeftButton, Qt::NoModifier,
+                    QPointF(layout.value.center().x(), layout.value.top() + 1)
+                        .toPoint());
+  QTest::mouseMove(&editor,
+                   QPointF(layout.value.center().x(), layout.value.bottom() + 40)
+                       .toPoint());
+  if (editor.customColorForTest().value() > 2)
+    return fail(QStringLiteral("dragging the slider to its foot did not go "
+                               "black"));
+  QTest::mouseRelease(&editor, Qt::LeftButton, Qt::NoModifier,
+                      QPointF(layout.value.center().x(), layout.value.top())
+                          .toPoint());
+  if (editor.customColorForTest().value() < 253)
+    return fail(QStringLiteral("releasing at the slider's top did not go to "
+                               "full brightness"));
+
+  editor.grab().save(artifacts + QStringLiteral("/picker-wheel.png"));
+
+  // Hex: click the field, type nonsense, and Enter refuses it.
+  const QColor beforeHex = editor.customColorForTest();
+  QTest::mouseMove(&editor, layout.hex.center().toPoint());
+  QTest::mouseClick(&editor, Qt::LeftButton, Qt::NoModifier,
+                    layout.hex.center().toPoint());
+  if (!editor.hexEditingForTest())
+    return fail(QStringLiteral("clicking the hex field did not focus it"));
+  QTest::keyClicks(&editor, QStringLiteral("zz12"));
+  QTest::keyClick(&editor, Qt::Key_Return);
+  if (!editor.hexRejectedForTest() || !editor.hexEditingForTest() ||
+      editor.customColorForTest() != beforeHex)
+    return fail(QStringLiteral("an invalid hex was applied or not shown as "
+                               "invalid"));
+  editor.grab().save(artifacts + QStringLiteral("/picker-hex-invalid.png"));
+  // Typing must not reach editor shortcuts: '1' would pick swatch 1, B the
+  // backdrop, and Return would copy and save.
+  for (int erase = 0; erase < 4; ++erase)
+    QTest::keyClick(&editor, Qt::Key_Backspace);
+  QTest::keyClicks(&editor, QStringLiteral("1b2B3c"));
+  QTest::keyClick(&editor, Qt::Key_Return);
+  if (editor.hexEditingForTest() ||
+      editor.customColorForTest() != QColor(QStringLiteral("#1b2b3c")))
+    return fail(QStringLiteral("hex without # did not apply (%1)")
+                    .arg(editor.customColorForTest().name()));
+  if (editor.annotationColorForTest() != QColor(QStringLiteral("#1b2b3c")))
+    return fail(QStringLiteral("the typed color is not the color in use"));
+  QTest::mouseClick(&editor, Qt::LeftButton, Qt::NoModifier,
+                    layout.hex.center().toPoint());
+  QTest::keyClicks(&editor, QStringLiteral("#0A84FF"));
+  QTest::keyClick(&editor, Qt::Key_Enter);
+  if (editor.customColorForTest() != QColor(QStringLiteral("#0a84ff")))
+    return fail(QStringLiteral("hex with # did not apply"));
+  // Esc leaves the field without applying, and without closing the editor.
+  QTest::mouseClick(&editor, Qt::LeftButton, Qt::NoModifier,
+                    layout.hex.center().toPoint());
+  QTest::keyClicks(&editor, QStringLiteral("ff0000"));
+  QTest::keyClick(&editor, Qt::Key_Escape);
+  if (editor.hexEditingForTest() || !editor.isVisible() ||
+      editor.customColorForTest() != QColor(QStringLiteral("#0a84ff")))
+    return fail(QStringLiteral("Esc in the hex field applied it or closed "
+                               "the editor"));
+
+  // Leaving the popovers closes them; the screen must not keep their pixels.
+  QTest::qWait(40);
+  QTest::mouseMove(&editor, QPoint(900, 650));
+  QTest::qWait(40);
+  application.processEvents();
+  if (editor.colorPaletteOpenForTest() || editor.customColorPickerOpenForTest())
+    return fail(QStringLiteral("the popovers did not close when the pointer "
+                               "left them"));
+  qint64 stale = staleBackingStorePixels(editor);
+  if (stale > 0) {
+    QTest::qWait(80);
+    stale = staleBackingStorePixels(editor);
+  }
+  if (stale > 0)
+    return fail(QStringLiteral("closing the palette left %1 stale pixels on "
+                               "screen")
+                    .arg(stale));
+  editor.close();
+  return true;
+}
+
 bool runPointerDamageRepaintSmoke(QApplication &application, QString &error) {
   CaptureData capture;
   capture.monitor.name = QStringLiteral("TEST");
@@ -1867,34 +2084,7 @@ bool runPointerDamageRepaintSmoke(QApplication &application, QString &error) {
        CanvasBoundaryMode::Framed, {}, {150, 120}, {240, 160}, Qt::Key_S},
   };
 
-  // -1 when this platform's backing store cannot be read back.
-  const auto stalePixels = [](QWidget &widget) -> qint64 {
-    QPaintDevice *device = widget.backingStore()->paintDevice();
-    if (!device || device->devType() != QInternal::Image)
-      return -1;
-    const QImage shown = static_cast<QImage *>(device)->convertToFormat(
-        QImage::Format_ARGB32_Premultiplied);
-    const QImage fresh = widget.grab().toImage().convertToFormat(
-        QImage::Format_ARGB32_Premultiplied);
-    if (shown.size() != fresh.size())
-      return -1;
-    qint64 stale = 0;
-    for (int y = 0; y < shown.height(); ++y) {
-      const auto *was = reinterpret_cast<const QRgb *>(shown.constScanLine(y));
-      const auto *want = reinterpret_cast<const QRgb *>(fresh.constScanLine(y));
-      for (int x = 0; x < shown.width(); ++x) {
-        // Resampling may differ by a level or two between a span that starts
-        // at the image edge and one that starts at a damage rectangle.
-        constexpr int slop = 16;
-        if (std::abs(qRed(was[x]) - qRed(want[x])) > slop ||
-            std::abs(qGreen(was[x]) - qGreen(want[x])) > slop ||
-            std::abs(qBlue(was[x]) - qBlue(want[x])) > slop ||
-            std::abs(qAlpha(was[x]) - qAlpha(want[x])) > slop)
-          ++stale;
-      }
-    }
-    return stale;
-  };
+  const auto stalePixels = staleBackingStorePixels;
 
   for (const Case &test : cases) {
     Operation background;
@@ -12884,6 +13074,10 @@ int main(int argc, char **argv) {
     qWarning().noquote() << snapshotError;
     return 138;
   }
+  if (!runCustomColorPickerCheck(application, snapshotError)) {
+    qCritical().noquote() << "custom color picker check failed:" << snapshotError;
+    return 237;
+  }
   if (!runFramedLiveGrowthSmoke(application, snapshotError)) {
     qWarning().noquote() << snapshotError;
     return 139;
@@ -14447,6 +14641,11 @@ int main(int argc, char **argv) {
   if (!runPaletteConfigSmoke(paletteError)) {
     qWarning().noquote() << "palette config smoke failed:" << paletteError;
     return EXIT_FAILURE;
+  }
+  QString pickerError;
+  if (!runColorPickerSmoke(pickerError)) {
+    qCritical().noquote() << "color picker smoke failed:" << pickerError;
+    return 238;
   }
 
   QString instanceError;

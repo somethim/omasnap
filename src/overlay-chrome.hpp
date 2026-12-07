@@ -6,6 +6,7 @@
 #include <QPair>
 #include <QRect>
 #include <QRectF>
+#include <QSizeF>
 #include <QString>
 #include <QVector>
 
@@ -62,3 +63,12 @@ void drawAnchoredHotkeyLegend(QPainter &painter, const QRect &bounds,
 /// The instruction line along the bottom.
 void drawStatusPill(QPainter &painter, const QRect &bounds,
                     const QString &text);
+
+/// Where a toolbar tooltip of `size` goes for the control `anchor`: centered
+/// above it, so it never hides what opens below a button. It flips below only
+/// when above would leave `bounds`, and then drops past every rect in `avoid`
+/// (the open popovers) it would otherwise cover.
+[[nodiscard]] QRectF instantTooltipRect(const QRectF &bounds,
+                                        const QRectF &anchor,
+                                        const QSizeF &size,
+                                        const QVector<QRectF> &avoid = {});
