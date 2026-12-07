@@ -7054,15 +7054,18 @@ bool runCropDragKeepsContentStill(QApplication &application, QString &error) {
           target = (boundary - QPointF(edge) * distance).toPoint();
           QTest::mouseMove(&editor, target, 20);
           application.processEvents();
+          // The edge travels with the pointer from where it was; the handle
+          // sits outside it, so snapping to the pointer would jump it.
+          const QPointF moved = boundary + QPointF(target - handle);
           QRectF expected = frame;
           if (edge.x() < 0)
-            expected.setLeft(target.x());
+            expected.setLeft(moved.x());
           if (edge.x() > 0)
-            expected.setRight(target.x());
+            expected.setRight(moved.x());
           if (edge.y() < 0)
-            expected.setTop(target.y());
+            expected.setTop(moved.y());
           if (edge.y() > 0)
-            expected.setBottom(target.y());
+            expected.setBottom(moved.y());
           const QRectF actual = editor.sourceFrameWidgetRectForTest();
           const QPointF retained =
               landmark -
@@ -7145,7 +7148,7 @@ bool runCropDragKeepsContentStill(QApplication &application, QString &error) {
           if (zoomedScale <= scale ||
               panned.center().y() - settled.center().y() < 20 ||
               !near(live.topRight(), panned.topRight()) ||
-              std::abs(live.left() - zoomTarget.x()) > 0.01 ||
+              std::abs(live.left() - (panned.left() + 32)) > 0.01 ||
               std::abs(editor.editScaleForTest() - zoomedScale) > 0.0001) {
             error = QStringLiteral(
                 "Cropping a zoomed, panned image moved its pixels");
@@ -7206,7 +7209,10 @@ bool runCropKeepsAnnotationsAnchored(QApplication &application,
   application.processEvents();
   const QRectF image = editor.editImageRectForTest();
   const QPoint handle = (image.topLeft() + QPointF(-7, -7)).toPoint();
-  const QPoint inward = editor.toScreenPointForTest(QPointF(43, 43)).toPoint();
+  // The corner travels as far as the pointer does, from where it was.
+  const QPoint inward =
+      handle + (editor.toScreenPointForTest(QPointF(43, 43)) - image.topLeft())
+                   .toPoint();
   QTest::mouseMove(&editor, handle, 20);
   QTest::mousePress(&editor, Qt::LeftButton, Qt::NoModifier, handle);
   QTest::mouseMove(&editor, inward, 20);
@@ -13000,6 +13006,10 @@ int main(int argc, char **argv) {
   if (!runScrollFocusSmoke(snapshotError)) {
     qWarning().noquote() << snapshotError;
     return 224;
+  }
+  if (!runScrollGripSmoke(snapshotError)) {
+    qWarning().noquote() << snapshotError;
+    return 227;
   }
   if (!runAreaLastRegionSmoke(application, snapshotError)) {
     qWarning().noquote() << snapshotError;

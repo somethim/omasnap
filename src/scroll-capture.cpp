@@ -287,7 +287,10 @@ void ScrollCapturePanel::applyInputRegion() {
     return;
   // The region is exposed from the moment it is chosen, so the page can be
   // scrolled into place without losing it.
-  if (phase_ != Phase::Capturing && phase_ != Phase::Selected) {
+  // A grip drag owns the whole surface until release: over the hole, the
+  // motion and the release would otherwise go to the page underneath.
+  if ((phase_ != Phase::Capturing && phase_ != Phase::Selected) ||
+      activeGrip_ != Grip::None) {
     window->setMask(QRegion()); // whole surface takes input
     return;
   }
@@ -1011,20 +1014,24 @@ void ScrollCapturePanel::applyGrip(const QPoint &point) {
   const bool movesBottom = activeGrip_ == Grip::BottomLeft ||
                            activeGrip_ == Grip::Bottom ||
                            activeGrip_ == Grip::BottomRight;
-  // Clamped against the edge that stays, so a region dragged through itself
-  // stops at the minimum rather than turning inside out.
+  // Edges travel with the pointer from where they were: the grips sit outside
+  // the region, so snapping an edge to the pointer would jump it on the first
+  // motion. Clamped against the edge that stays, so a region dragged through
+  // itself stops at the minimum rather than turning inside out.
   if (movesLeft)
-    updated.setLeft(std::clamp(point.x(), surface.left(),
+    updated.setLeft(std::clamp(gripStartRegion_.left() + delta.x(),
+                               surface.left(),
                                gripStartRegion_.right() - kMinRegion));
   if (movesRight)
-    updated.setRight(std::clamp(point.x(),
+    updated.setRight(std::clamp(gripStartRegion_.right() + delta.x(),
                                 gripStartRegion_.left() + kMinRegion,
                                 surface.right()));
   if (movesTop)
-    updated.setTop(std::clamp(point.y(), surface.top(),
+    updated.setTop(std::clamp(gripStartRegion_.top() + delta.y(),
+                              surface.top(),
                               gripStartRegion_.bottom() - kMinRegion));
   if (movesBottom)
-    updated.setBottom(std::clamp(point.y(),
+    updated.setBottom(std::clamp(gripStartRegion_.bottom() + delta.y(),
                                  gripStartRegion_.top() + kMinRegion,
                                  surface.bottom()));
   region_ = updated;
@@ -1228,6 +1235,7 @@ void ScrollCapturePanel::mousePressEvent(QMouseEvent *event) {
       activeGrip_ = grip;
       gripStartRegion_ = region_;
       gripStartPoint_ = point;
+      applyInputRegion();
       return;
     }
     // A press inside the region belongs to the page, the input region should
@@ -1250,14 +1258,12 @@ void ScrollCapturePanel::mousePressEvent(QMouseEvent *event) {
 
 void ScrollCapturePanel::mouseMoveEvent(QMouseEvent *event) {
   const QPoint point = event->position().toPoint();
-  updateKeyboardZone(point);
   if (activeGrip_ != Grip::None) {
-    // The button is down, so motion keeps arriving even over the hole.
     applyGrip(point);
-    applyInputRegion(); // the hole follows the region as it is dragged
     update();
     return;
   }
+  updateKeyboardZone(point);
   if (phase_ == Phase::Selected)
     setCursor(gripCursor(gripAt(point)));
 }
@@ -1266,6 +1272,7 @@ void ScrollCapturePanel::mouseReleaseEvent(QMouseEvent *event) {
   if (event->button() == Qt::LeftButton && activeGrip_ != Grip::None) {
     activeGrip_ = Grip::None;
     applyInputRegion();
+    updateKeyboardZone(event->position().toPoint());
     update();
     return;
   }

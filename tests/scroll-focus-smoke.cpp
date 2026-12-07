@@ -6,6 +6,9 @@
 #include <QApplication>
 #include <QEnterEvent>
 #include <QEvent>
+#include <QMouseEvent>
+#include <QRegion>
+#include <QWindow>
 #include <QPointF>
 #include <QRect>
 #include <QString>
@@ -40,6 +43,40 @@ bool runScrollFocusSmoke(QString &error) {
   QApplication::sendEvent(&panel, &leave);
   if (layer->keyboardInteractivity() != LayerShellQt::Window::KeyboardInteractivityExclusive) {
     error = QStringLiteral("A released scroll panel stole the editor's keyboard grab");
+    return false;
+  }
+  return true;
+}
+
+bool runScrollGripSmoke(QString &error) {
+  QWidget host;
+  host.resize(800, 600);
+  static_cast<void>(host.winId());
+  QWindow *window = host.windowHandle();
+  MonitorInfo monitor;
+  monitor.geometry = QRect(0, 0, 800, 600);
+  ScrollCapturePanel panel(monitor, LayerShellQt::Window::get(window), &host);
+  panel.resize(800, 600);
+  panel.begin(QRect(100, 100, 400, 300));
+  const auto send = [&panel](QEvent::Type type, const QPointF &point,
+                             Qt::MouseButtons buttons) {
+    QMouseEvent event(type, point, point, Qt::LeftButton, buttons,
+                      Qt::NoModifier);
+    QApplication::sendEvent(&panel, &event);
+  };
+  // The left bar grip sits in the band outside the region, 10 px off its edge.
+  const QPointF grip(90, 249);
+  send(QEvent::MouseButtonPress, grip, Qt::LeftButton);
+  if (!window->mask().isEmpty()) {
+    error = QStringLiteral("A grip drag left the page's input hole open");
+    return false;
+  }
+  send(QEvent::MouseMove, grip - QPointF(1, 0), Qt::LeftButton);
+  send(QEvent::MouseButtonRelease, grip - QPointF(1, 0), Qt::NoButton);
+  // One pixel of travel moves the left edge one pixel, not onto the pointer.
+  const QRegion mask = window->mask();
+  if (mask.contains(QPoint(99, 150)) || !mask.contains(QPoint(98, 150))) {
+    error = QStringLiteral("The region's edge jumped to the pointer on grab");
     return false;
   }
   return true;

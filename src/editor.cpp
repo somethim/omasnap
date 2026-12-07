@@ -5575,36 +5575,35 @@ void CaptureEditor::mouseMoveEvent(QMouseEvent *event) {
       const QSizeF previewSize = capture_.previewSize;
       if (previewSize.width() <= 0.0 || previewSize.height() <= 0.0)
         return;
-      const qreal sourceX = originalSelection_.left() +
-                            (cursor_.x() - cropDragImageRect_.left()) *
-                                originalSelection_.width() /
-                                cropDragImageRect_.width();
-      const qreal sourceY =
-          originalSelection_.top() + (cursor_.y() - cropDragImageRect_.top()) *
-                                         originalSelection_.height() /
-                                         cropDragImageRect_.height();
+      // The handle sits outside the edge, so the edge follows the pointer's
+      // travel since the press, never the pointer itself: no jump on grab.
+      const qreal dx = (cursor_.x() - dragStart_.x()) *
+                       originalSelection_.width() / cropDragImageRect_.width();
+      const qreal dy = (cursor_.y() - dragStart_.y()) *
+                       originalSelection_.height() / cropDragImageRect_.height();
       constexpr qreal minimumCrop = 16;
       QRectF updated = originalSelection_;
       if (handle == 0 || handle == 6 || handle == 7) {
         const qreal maxLeft = std::clamp(
             originalSelection_.right() - minimumCrop, 0.0, previewSize.width());
-        updated.setLeft(std::clamp(sourceX, 0.0, maxLeft));
+        updated.setLeft(std::clamp(originalSelection_.left() + dx, 0.0, maxLeft));
       }
       if (handle == 2 || handle == 3 || handle == 4) {
         const qreal minRight = std::clamp(
             originalSelection_.left() + minimumCrop, 0.0, previewSize.width());
-        updated.setRight(std::clamp(sourceX, minRight, previewSize.width()));
+        updated.setRight(
+            std::clamp(originalSelection_.right() + dx, minRight, previewSize.width()));
       }
       if (handle == 0 || handle == 1 || handle == 2) {
         const qreal maxTop = std::clamp(
             originalSelection_.bottom() - minimumCrop, 0.0, previewSize.height());
-        updated.setTop(std::clamp(sourceY, 0.0, maxTop));
+        updated.setTop(std::clamp(originalSelection_.top() + dy, 0.0, maxTop));
       }
       if (handle == 4 || handle == 5 || handle == 6) {
         const qreal minBottom = std::clamp(
             originalSelection_.top() + minimumCrop, 0.0, previewSize.height());
-        updated.setBottom(
-            std::clamp(sourceY, minBottom, previewSize.height()));
+        updated.setBottom(std::clamp(originalSelection_.bottom() + dy,
+                                     minBottom, previewSize.height()));
       }
       const QPointF annotationDelta = selection_.topLeft() - updated.topLeft();
       if (!annotationDelta.isNull()) {
@@ -6044,6 +6043,7 @@ void CaptureEditor::mousePressEvent(QMouseEvent *event) {
     if (cropHandle >= 0) {
       originalSelection_ = selection_;
       cropDragImageRect_ = sourceFrameWidgetRect();
+      dragStart_ = cursor_;
       interaction_ = static_cast<Interaction>(
           static_cast<int>(Interaction::CropTopLeft) + cropHandle);
       dragStartState_ = editState();
