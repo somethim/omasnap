@@ -56,15 +56,12 @@ bool runPinThemeRenderingSmoke(const QString &path, QString &error) {
   QImage card(source.size(), QImage::Format_ARGB32_Premultiplied);
   card.fill(Qt::transparent);
   pin.render(&card);
-  const QRectF button = pinControlRect(pin.size(), 5);
-  const QPoint fill(qRound(button.left() + 2), qRound(button.center().y()));
+  // Only the card surface follows the theme: an idle card draws no controls,
+  // and hovered ones are fixed see-through black (the shell recording card's).
   const bool saved = card.save(path);
-  if (card.pixelColor(160, 100).rgba() != chromeTheme().surface.rgba() ||
-      card.pixelColor(fill).rgba() != chromeTheme().button.rgba() || !saved) {
-    error = QStringLiteral("Pin chrome: surface=%1 expected=%2, button=%3 expected=%4 at %5,%6")
-                .arg(card.pixelColor(160, 100).name(), chromeTheme().surface.name(),
-                     card.pixelColor(fill).name(), chromeTheme().button.name())
-                .arg(fill.x()).arg(fill.y());
+  if (card.pixelColor(160, 100).rgba() != chromeTheme().surface.rgba() || !saved) {
+    error = QStringLiteral("Pin chrome: surface=%1 expected=%2")
+                .arg(card.pixelColor(160, 100).name(), chromeTheme().surface.name());
     return false;
   }
   return true;
