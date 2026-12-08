@@ -3609,11 +3609,6 @@ void CaptureEditor::pinSnapshot() {
   if (busy_ || pinPending_ || selection_.isEmpty())
     return;
 
-  if (pinDocument_) {
-    handleEscape();
-    return;
-  }
-
   pinPending_ = true;
   setStatus(QStringLiteral("Preparing pinned capture…"));
   const CaptureData captureCopy = capture_;
@@ -3627,9 +3622,11 @@ void CaptureEditor::pinSnapshot() {
   const CanvasBoundaryMode canvasBoundary = canvasBoundaryMode_;
   const QImage backdrop = customBackdrop_;
   const auto launcher = processLauncher_;
+  const auto document = pinDocument_;
   pinWatcher_.setFuture(QtConcurrent::run(
       [captureCopy, source, log, previous, annotations, selection, background,
-       imageShadow, canvasBoundary, backdrop, launcher](QPromise<PinResult> &completion) {
+       imageShadow, canvasBoundary, backdrop, launcher,
+       document](QPromise<PinResult> &completion) {
         PinResult result;
         RecentSnapWriter recent(log.recentId);
         const QImage image =
@@ -3638,6 +3635,10 @@ void CaptureEditor::pinSnapshot() {
         result.path = launchPinnedCapture(
             image, renderedCaptureLogicalSize(captureCopy, image.size()),
             false, PinLifetime::Persistent, result.error, launcher, log.recentId);
+        // The originating card may be a timed preview, or already expired
+        // during annotation: retire it for this kept pin instead of returning.
+        if (document && !result.path.isEmpty())
+          document->finishSavedPreview(log, result.path);
         completion.addResult(result);
         rememberCapture(recent, source, log, image, previous);
       }));

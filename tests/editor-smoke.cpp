@@ -4880,6 +4880,52 @@ bool runPinEditorReturnChecks(QApplication &application, QString &error) {
       return false;
     }
   }
+  // Keep on screen from a pin's editor launches a kept pin and retires the
+  // originating card, even when that timed preview expired during annotation.
+  for (const bool originExpired : {false, true}) {
+    auto origin = copyPinDocument(original, error);
+    if (!origin)
+      return false;
+    const QString documentPath = origin->path();
+    if (originExpired)
+      origin.reset();
+    QStringList launched;
+    {
+      CaptureData capture;
+      describeFileCapture(capture, source, originalLog);
+      CaptureEditor editor(capture, CaptureEditor::CaptureMode::File,
+                            QuickOutputMode::None, originalLog);
+      editor.setPinDocument(std::make_shared<PinSnapshotFile>(documentPath));
+      editor.setProcessLauncherForTest([&](const QString &, const QStringList &arguments) {
+        launched = arguments;
+        return true;
+      });
+      editor.resize(1000, 800);
+      editor.show();
+      QTest::keyClick(&editor, Qt::Key_P);
+      if (!settled([&] { return !editor.isVisible(); })) {
+        error = QStringLiteral("Keep on screen did not close the pin's editor");
+        return false;
+      }
+    }
+    const QString kept = launched.value(1);
+    const auto cleanup = qScopeGuard([&] {
+      if (kept.isEmpty())
+        return;
+      QFile::remove(kept);
+      QFile::remove(operationLogPath(kept));
+      QFile::remove(PinSnapshotFile::thumbnailPath(kept));
+    });
+    OperationLog retired;
+    if (launched.value(0) != QStringLiteral("--pin") || !QFile::exists(kept) ||
+        (!originExpired &&
+         (!loadOperationLog(operationLogPath(documentPath), retired, error) ||
+          retired.savedPath != kept))) {
+      error = QStringLiteral("Keep on screen from a pin's editor (origin expired: %1) did not keep a pin")
+                  .arg(originExpired);
+      return false;
+    }
+  }
   // A failed return must leave the editor available to retry. Closing the
   // originating pin meanwhile must not remove the editor's source underneath it.
   auto pin = copyPinDocument(original, error);
