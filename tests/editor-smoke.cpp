@@ -3691,7 +3691,11 @@ bool runCrashSnapshotChecks(const CaptureData &capture, QString &error) {
     QByteArray reference;
     QBuffer referenceBuffer(&reference);
     referenceBuffer.open(QIODevice::WriteOnly);
-    current.save(&referenceBuffer, "PNG");
+    // The app's own encoder (fast, unfiltered) is the size to match, not Qt's filtered default.
+    if (!writePng(current, referenceBuffer)) {
+      error = QStringLiteral("Could not encode the reference screenshot");
+      return false;
+    }
     editor.setProcessLauncherForTest([](const QString &, const QStringList &) { return true; });
     QTest::keyClick(&editor, Qt::Key_S, Qt::ControlModifier);
     editor.waitForExport();
