@@ -52,6 +52,7 @@
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QThread>
+#include <QThreadPool>
 #include <QFile>
 #include <QSaveFile>
 #include <QFileInfo>
@@ -4868,6 +4869,10 @@ bool runPinEditorReturnChecks(QApplication &application, QString &error) {
         return false;
       }
     }
+    // A finished dismissal's worker still holds its copy of the pin document
+    // (and so its shared lock) until the pool deletes the task; only the last
+    // holder unlinks the files.
+    QThreadPool::globalInstance()->waitForDone();
     pin.reset();
     if (QFile::exists(documentPath) || QFile::exists(operationLogPath(documentPath)) ||
         QFile::exists(previewPath) || QFile::exists(operationLogPath(previewPath))) {
