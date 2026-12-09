@@ -24,6 +24,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QSet>
+#include <QStringList>
 #include <QEnterEvent>
 #include <QElapsedTimer>
 #include <QFontMetrics>
@@ -847,6 +849,12 @@ public:
   [[nodiscard]] bool hasPinLock() const { return snapshotFile_.isLocked(); }
   [[nodiscard]] bool keptForTest() const { return expiry_.kept(); }
   [[nodiscard]] QString tipTextForTest() const { return tipText(); }
+  void setButtonDeviceDirectoriesForTest(QStringList directories) {
+    buttonDeviceDirectories_ = std::move(directories);
+  }
+  [[nodiscard]] bool draggingForTest() const {
+    return dragWatchTimer_.isActive() && !finishRequested_;
+  }
 
 protected:
   void showEvent(QShowEvent *event) override {
@@ -1128,6 +1136,9 @@ protected:
     spreadActive_ = false;
     snapSpot_ = {};
     openButtonWatch();
+    // A plain move starts from a left press the watch opened too late to see.
+    if (!compositorDrag && !buttonWatches_.isEmpty())
+      dragButtonDown_ = true;
     dragWatchTimer_.start();
     updateExpiryPause();
   }
@@ -1141,6 +1152,7 @@ protected:
       return;
     }
     const bool clickTimeout = !dragMoved_ && dragPolls_ >= 12 &&
+                              dragButtonDown_ != true &&
                               (!compositorDrag_ || !hovered_ || !superHeld);
     if (rect.isNull() || clickTimeout || dragPolls_ >= 750) {
       dragWatchTimer_.stop();
@@ -1171,20 +1183,25 @@ protected:
   // devices, the pointer-event and stillness paths still finish the drag.
   void openButtonWatch() {
     closeButtonWatch();
-    QDir devices(QStringLiteral("/dev/input/by-id"));
-    const QStringList entries =
-        devices.entryList({QStringLiteral("*-event-mouse")},
-                          QDir::System | QDir::Files | QDir::NoDotAndDotDot);
-    for (const QString &entry : entries) {
-      const int fd =
-          ::open(QFile::encodeName(devices.filePath(entry)).constData(),
-                 O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-      if (fd < 0)
-        continue;
-      auto *notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
-      connect(notifier, &QSocketNotifier::activated, this,
-              [this, fd] { readButtonEvents(fd); });
-      buttonWatches_.push_back({fd, notifier});
+    QSet<QString> opened; // by-id and by-path can name the same device
+    for (const QString &directory : buttonDeviceDirectories_) {
+      const QFileInfoList entries = QDir(directory).entryInfoList(
+          {QStringLiteral("*-event-mouse")},
+          QDir::System | QDir::Files | QDir::NoDotAndDotDot);
+      for (const QFileInfo &entry : entries) {
+        const QString node = entry.canonicalFilePath();
+        if (node.isEmpty() || opened.contains(node))
+          continue;
+        opened.insert(node);
+        const int fd = ::open(QFile::encodeName(node).constData(),
+                              O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0)
+          continue;
+        auto *notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+        connect(notifier, &QSocketNotifier::activated, this,
+                [this, fd] { readButtonEvents(fd); });
+        buttonWatches_.push_back({fd, notifier});
+      }
     }
   }
 
@@ -1891,6 +1908,10 @@ private:
   bool finishRequested_ = false;
   bool compositorDrag_ = false;
   std::optional<bool> dragButtonDown_;
+  /// Where pointer devices are linked: built-in touchpads and trackpoints
+  /// have no by-id link, only a by-path one.
+  QStringList buttonDeviceDirectories_{QStringLiteral("/dev/input/by-id"),
+                                       QStringLiteral("/dev/input/by-path")};
   std::optional<bool> dragFree_;
   QTimer dragWatchTimer_;
   QTimer stackWatchTimer_;

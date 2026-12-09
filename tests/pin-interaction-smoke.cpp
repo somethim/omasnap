@@ -28,6 +28,8 @@
 #include <QtEnvironmentVariables>
 #include <QtMath>
 
+#include <sys/stat.h>
+
 bool runPinThemeRenderingSmoke(const QString &path, QString &error) {
   const QTemporaryDir runtime;
   if (!runtime.isValid()) {
@@ -494,6 +496,8 @@ bool runPinInteractionSmoke(QString &error) {
                 {"Dropping between polls", {-300, -220}, false, false, false},
                 {"Reordering with Super", {0, -160}, false, true, false},
                 {"Dragging back to the starting spot", {-300, -220}, true, false, true}};
+  // No real input devices: the developer's own pointer must not end a drag.
+  window.setButtonDeviceDirectoriesForTest({});
   for (const auto &drag : drags) {
     if (!writePosition(origin))
       return false;
@@ -540,6 +544,59 @@ bool runPinInteractionSmoke(QString &error) {
         return false;
     }
   }
+
+  // A touchpad or trackpoint is linked only by path. With its button watched,
+  // a held pin is still a drag after waiting to move and after holding still,
+  // and only the device's release ends it.
+  const QString devices = runtime.filePath(QStringLiteral("input-by-path"));
+  const QString touchpad =
+      QDir(devices).filePath(QStringLiteral("platform-test-event-mouse"));
+  if (!QDir().mkpath(devices) ||
+      ::mkfifo(QFile::encodeName(touchpad).constData(), 0600) != 0) {
+    error = QStringLiteral("Could not prepare the touchpad fixture");
+    return false;
+  }
+  window.setButtonDeviceDirectoriesForTest({devices});
+  if (!writePosition(origin))
+    return false;
+  window.setPlacementSnapshot(screen, pinsAt(origin));
+  QApplication::sendEvent(&window, &enter);
+  drainActions();
+  QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, background);
+  QTest::qWait(1300); // past the click timeout, button still down
+  if (!window.draggingForTest()) {
+    error = QStringLiteral("A held touchpad press timed out as a click");
+    return false;
+  }
+  if (!writePosition(origin.translated(-360, -170)))
+    return false;
+  QTest::qWait(2600); // past the stillness fallback, button still down
+  if (!window.draggingForTest()) {
+    error = QStringLiteral("Holding a touchpad drag still dropped the pin");
+    return false;
+  }
+  const int fifo = ::open(QFile::encodeName(touchpad).constData(),
+                          O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+  input_event release{};
+  release.type = EV_KEY;
+  release.code = BTN_LEFT;
+  release.value = 0;
+  const bool released =
+      fifo >= 0 && ::write(fifo, &release, sizeof release) == sizeof release;
+  if (fifo >= 0)
+    ::close(fifo);
+  if (!released ||
+      !QTest::qWaitFor([&] { return !window.draggingForTest(); }, 1000)) {
+    error = QStringLiteral("The touchpad's button release did not end the drag");
+    return false;
+  }
+  drainActions();
+  QTest::qWait(200);
+  drainActions();
+  window.setButtonDeviceDirectoriesForTest({});
+  QTest::keyClick(&window, Qt::Key_P, Qt::ControlModifier);
+  if (!expectTimed(QStringLiteral("Unpinning after a touchpad drag")))
+    return false;
   QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
                      pinControlRect(window.size(), 5).center().toPoint());
   if (!isKept()) {
