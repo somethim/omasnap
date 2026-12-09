@@ -16,14 +16,12 @@ abstractions.
 - Scroll capture's auto-scroll reads `hyprctl getoption input:natural_scroll`
   to pre-compensate injected wheel events (`src/scroll-inject.cpp`) — a
   Hyprland-specific input policy, queried the Hyprland-specific way.
-- The keyboard-grab dance in the scroll and area overlays
-  (`setKeyboardGrab` in `src/scroll-capture.cpp`) works around a specific,
-  observed Hyprland behavior: an exclusive keyboard grab on a layer surface
-  pins pointer focus to that layer even over an input-region hole. The
-  overlay therefore releases exclusive focus over the live page, retaining
-  on-demand keyboard interactivity so Escape can still reach it when focused.
-  Pointer events over the chrome restore exclusive focus. This documents a
-  Hyprland quirk, not a generic Wayland rule.
+- The scroll overlay keeps exclusive keyboard interactivity while its
+  input-region hole passes the pointer to the page. That relies on current
+  Hyprland (0.57) sending pointer focus to the window under the hole even
+  while an exclusive-keyboard layer is up; older releases (0.51) pinned the
+  pointer to that layer, which is why the overlay once dropped to on-demand
+  focus over the page and lost `Esc` to it under `follow_mouse`.
 - Hyprland's `no_screen_share` layer rule draws a black rectangle over the
   layer's full bounds in output captures, including transparent regions. Do not
   apply it to Omasnap: the scrolling overlay needs to capture the live desktop

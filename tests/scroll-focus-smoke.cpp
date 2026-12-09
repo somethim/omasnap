@@ -28,14 +28,19 @@ bool runScrollFocusSmoke(QString &error) {
   monitor.geometry = QRect(0, 0, 800, 600);
   ScrollCapturePanel panel(monitor, layer, &host);
   panel.begin(QRect(100, 100, 400, 300));
-  if (layer->keyboardInteractivity() != LayerShellQt::Window::KeyboardInteractivityOnDemand) {
-    error = QStringLiteral("The live page did not release exclusive focus");
-    return false;
-  }
-  // Hovering the chrome owns focus when Escape/Done dismisses the panel.
+  // The pointer leaving for the live page must not hand it the keyboard:
+  // with follow_mouse, an on-demand layer loses Esc to the window under the
+  // hole. Hyprland no longer pins the pointer to an exclusive-keyboard layer,
+  // so the wheel still reaches the page through the input hole.
   const QPointF point(20, 20);
   QEnterEvent enter(point, point, point);
   QApplication::sendEvent(&panel, &enter);
+  QEvent pageLeave(QEvent::Leave);
+  QApplication::sendEvent(&panel, &pageLeave);
+  if (layer->keyboardInteractivity() != LayerShellQt::Window::KeyboardInteractivityExclusive) {
+    error = QStringLiteral("The live page took the keyboard, so Esc misses the overlay");
+    return false;
+  }
   panel.release();
   // Hiding a hovered child can deliver Leave after the editor has already
   // reclaimed its surface. That old event must not release the editor's grab.
