@@ -978,13 +978,19 @@ ScrollCapturePanel::gripAt(const QPoint &point) const {
     if (rect.contains(point))
       return grip;
   }
-  // The border moves the region as well: the puck is the obvious way, the
-  // border is the one already under your hand after a resize.
+  // The rest of the border resizes the edge it is on, as an editor crop edge
+  // does: the drawn bars are only markers, and moving is the puck's job.
   const QRect band =
       region_.adjusted(-kGripBand, -kGripBand, kGripBand, kGripBand);
-  if (band.contains(point) && !region_.contains(point))
-    return Grip::Move;
-  return Grip::None;
+  if (!band.contains(point) || region_.contains(point))
+    return Grip::None;
+  const bool left = point.x() < region_.left();
+  const bool right = point.x() > region_.right();
+  if (point.y() < region_.top())
+    return left ? Grip::TopLeft : right ? Grip::TopRight : Grip::Top;
+  if (point.y() > region_.bottom())
+    return left ? Grip::BottomLeft : right ? Grip::BottomRight : Grip::Bottom;
+  return left ? Grip::Left : Grip::Right;
 }
 
 void ScrollCapturePanel::applyGrip(const QPoint &point) {

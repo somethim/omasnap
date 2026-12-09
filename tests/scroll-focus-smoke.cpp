@@ -79,5 +79,17 @@ bool runScrollGripSmoke(QString &error) {
     error = QStringLiteral("The region's edge jumped to the pointer on grab");
     return false;
   }
+  // The plain border, away from the drawn bars, widens the region: the right
+  // edge stays put instead of the whole region moving.
+  const QPointF border(90, 150);
+  send(QEvent::MouseButtonPress, border, Qt::LeftButton);
+  send(QEvent::MouseMove, border - QPointF(20, 0), Qt::LeftButton);
+  send(QEvent::MouseButtonRelease, border - QPointF(20, 0), Qt::NoButton);
+  const QRegion widened = window->mask();
+  if (widened.contains(QPoint(495, 150)) || widened.contains(QPoint(80, 150))) {
+    error = QStringLiteral("Dragging the region's border moved it instead of "
+                           "resizing it");
+    return false;
+  }
   return true;
 }
