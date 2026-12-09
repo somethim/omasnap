@@ -2495,13 +2495,16 @@ QVector<QRectF> CaptureEditor::cropHandleRects() const {
       QPointF(image.right(), image.center().y()), image.bottomRight(),
       QPointF(image.center().x(), image.bottom()), image.bottomLeft(),
       QPointF(image.left(), image.center().y())};
+  // An image fitted to the viewport (a tall scroll stitch) has its edge on the
+  // viewport boundary, and the frame's scale rounding can put it a hair past.
+  const QRectF reach = visible.adjusted(-0.5, -0.5, 0.5, 0.5);
   QVector<QRectF> handles;
   handles.reserve(static_cast<qsizetype>(centers.size()));
   for (size_t index = 0; index < centers.size(); ++index) {
     const QPointF center = centers[index];
     // Keep handle indices stable, but never invent an edge at the viewport
     // boundary: dragging maps against the real, unclipped source rectangle.
-    handles.push_back(visible.contains(edges[index])
+    handles.push_back(reach.contains(edges[index])
                           ? QRectF(center.x() - half, center.y() - half, size, size)
                           : QRectF());
   }

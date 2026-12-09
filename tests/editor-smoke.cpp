@@ -2667,6 +2667,36 @@ bool runTextDraftNeverScrollsSmoke(QApplication &application, QString &error) {
   return true;
 }
 
+/** A tall stitch reopened from its preview fills the viewport's height, so
+ *  its bottom edge sits on the viewport boundary: the bottom crop handles
+ *  must still be there. */
+bool runTallStitchBottomCropSmoke(QString &error) {
+  QImage tall(746, 4181, QImage::Format_ARGB32_Premultiplied);
+  tall.fill(QColor(30, 60, 90));
+  OperationLog log;
+  log.previewSize = QSize(597, 3345); // the stitch at scale 1.25
+  CaptureData capture;
+  describeFileCapture(capture, tall, log);
+  CaptureEditor editor(capture, CaptureEditor::CaptureMode::File);
+  editor.setSuppressSnapshots(true);
+  editor.resize(1536, 960);
+  editor.show();
+  QApplication::processEvents();
+  const QRectF image = editor.editImageRectForTest();
+  const QPoint handle(qRound(image.center().x()), qRound(image.bottom() + 7));
+  QTest::mouseMove(&editor, handle, 20);
+  QTest::mousePress(&editor, Qt::LeftButton, Qt::NoModifier, handle);
+  QTest::mouseMove(&editor, handle - QPoint(0, 100), 20);
+  QTest::mouseRelease(&editor, Qt::LeftButton, Qt::NoModifier,
+                      handle - QPoint(0, 100));
+  QApplication::processEvents();
+  if (editor.currentSelection().height() >= log.previewSize.height()) {
+    error = QStringLiteral("A tall scroll stitch lost its bottom crop handle");
+    return false;
+  }
+  return true;
+}
+
 bool runScrollScaleChecks(QString &error) {
   const QTemporaryDir directory;
   if (!directory.isValid())
@@ -13065,6 +13095,10 @@ int main(int argc, char **argv) {
   if (!runScrollGripSmoke(snapshotError)) {
     qWarning().noquote() << snapshotError;
     return 227;
+  }
+  if (!runTallStitchBottomCropSmoke(snapshotError)) {
+    qWarning().noquote() << snapshotError;
+    return 228;
   }
   if (!runAreaLastRegionSmoke(application, snapshotError)) {
     qWarning().noquote() << snapshotError;
